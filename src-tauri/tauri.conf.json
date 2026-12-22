@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Selah",
+  "version": "1.0.0",
+  "identifier": "app.selah.visuals",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "label": "main", "title": "Selah", "width": 1440, "height": 900, "minWidth": 720, "minHeight": 560, "backgroundColor": "#0c0c0d", "dragDropEnabled": false, "titleBarStyle": "Overlay", "hiddenTitle": true, "trafficLightPosition": { "x": 18, "y": 27 }, "backgroundThrottling": "disabled" }],
+    "security": { "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'" }
+  },
+  "bundle": { "active": true, "targets": ["app", "dmg", "nsis"], "category": "GraphicsAndDesign", "icon": ["icons/icon.png", "icons/icon.icns", "icons/icon.ico"], "macOS": { "minimumSystemVersion": "13.3", "signingIdentity": "-" } }
+}

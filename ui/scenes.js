@@ -1,0 +1,611 @@
+// Every visual is a function of uP (0..1, position in the loop). All motion uses whole
+// numbers of cycles per loop (cyc / cells), so frame uP=1 is identical to uP=0.
+
+const COMMON = `#version 300 es
+precision highp float; precision highp int;
+uniform vec2 uR; uniform float uP,uK,uSeed,uZoom,uA,uB,uC,uD,uE; uniform vec3 c0,c1,c2,c3;
+uniform sampler2D uT,uT2;
+#define TAU 6.2831853
+#define PX (2./(uR.y*uZoom))
+#define EY max(1.,1./uZoom)
+#define EX (EY*uR.x/uR.y)
+vec3 h3(vec3 p){
+  uvec3 v=uvec3(ivec3(floor(p)))+uvec3(0u,0u,uint(uSeed)*7919u);
+  v=v*1664525u+1013904223u; v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y; v^=v>>16u;
+  v.x+=v.y*v.z; v.y+=v.z*v.x; v.z+=v.x*v.y;
+  return vec3(v>>8u)/16777216.;
+}
+// Own versions: GLSL leaves pow(negative) and smoothstep with falling edges undefined.
+float sq(float x){return x*x;}
+float ss(float a,float b,float x){x=clamp((x-a)/(b-a),0.,1.);return x*x*(3.-2.*x);}
+float cyc(float rate){return max(1.,floor(rate*uK+.5));}
+float cells(float rate){return max(3.,floor(rate*uK+.5));}
+float wav(float rate,float ph){return sin(TAU*(uP*cyc(rate)+ph));}
+vec2 orb(float r,float ph){float a=TAU*(uP+ph);return r*vec2(cos(a),sin(a));}
+mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
+vec3 pal(float t){
+  // Smooth spline through the four colors, so gradients show no hard bands.
+  vec3 k[6]=vec3[6](sqrt(c0),sqrt(c0),sqrt(c1),sqrt(c2),sqrt(c3),sqrt(c3));
+  t=clamp(t,0.,1.)*3.;int i=min(int(t),2);float f=t-float(i);
+  vec3 a=k[i],b=k[i+1],c=k[i+2],d=k[i+3];
+  vec3 v=max(b+.5*f*(c-a+f*(2.*a-5.*b+4.*c-d+f*(3.*(b-c)+d-a))),0.);return v*v;
+}
+#define G(a,b,z,c) dot(h3(vec3(i.xy+vec2(a,b),z))*2.-1.,f-vec3(a,b,c))
+float gn(vec3 x,float pz){
+  vec3 i=floor(x),f=x-i,u=f*f*f*(f*(f*6.-15.)+10.);
+  int m=int(pz),z=(int(i.z)%m+m)%m;float z0=float(z),z1=float((z+1)%m); // integers: float mod() can miss the wrap
+  return 1.4*mix(
+    mix(mix(G(0.,0.,z0,0.),G(1.,0.,z0,0.),u.x),mix(G(0.,1.,z0,0.),G(1.,1.,z0,0.),u.x),u.y),
+    mix(mix(G(0.,0.,z1,1.),G(1.,0.,z1,1.),u.x),mix(G(0.,1.,z1,1.),G(1.,1.,z1,1.),u.x),u.y),u.z);
+}
+float fbm(vec2 p,float n,int o){
+  float a=.5,s=0.;
+  for(int i=0;i<o;i++){s+=a*gn(vec3(p,uP*n+float(i)*1.37),n);p=mat2(1.6,1.2,-1.2,1.6)*p+19.7;a*=.5;}
+  return s;
+}
+`;
+
+const FRAG_HELPERS = `
+out vec4 o;
+float vn2(vec2 x){
+  vec2 i=floor(x),f=x-i;f=f*f*(3.-2.*f);
+  return mix(mix(h3(vec3(i,9)).x,h3(vec3(i+vec2(1,0),9)).x,f.x),mix(h3(vec3(i+vec2(0,1),9)).x,h3(vec3(i+1.,9)).x,f.x),f.y);
+}
+float stars(vec2 u,float amount){
+  float s=0.;
+  for(float l=0.;l<3.;l++){
+    vec2 g=u*(9.+l*9.),i=floor(g);vec3 r=h3(vec3(i,40.+l)),q=h3(vec3(i,50.+l));
+    float d=length(g-i-.2-.6*r.xy)/(9.+l*9.);
+    float w=max(PX,.0018*(1.+q.x));
+    s+=step(1.-amount,r.z)*exp(-d*d/(w*w))*(.3+1.6*q.y*q.y)*(.65+.35*wav(1.+3.*q.z,q.x))*min(1.,.0025/w);
+  }
+  return s;
+}
+float box(vec2 p,vec2 b){vec2 d=abs(p)-b;return length(max(d,0.))+min(max(d.x,d.y),0.);}
+float crossSd(vec2 p,float s,float w){
+  return min(box(p,vec2(w,1.)*s),box(p-vec2(0,.38)*s,vec2(.62,w)*s));
+}
+`;
+
+const PART_VERT = `
+out vec2 vq; flat out vec3 vc; flat out vec3 vS;
+vec2 pos; vec3 col=vec3(1); vec3 shp=vec3(0,.2,0); vec2 loc;
+vec3 R(float id,float k){return h3(vec3(id,k,77.));}
+// Places a quad; thinner than a pixel becomes dimmer instead of flickering.
+void quad(vec2 p,vec2 d,vec2 s,vec2 c){
+  vec2 m=max(s,vec2(PX*1.2)); col*=(s.x/m.x)*(s.y/m.y);
+  pos=p+d*c.x*m.x+vec2(-d.y,d.x)*c.y*m.y; loc=c;
+}
+`;
+const PART_MAIN = `
+void main(){
+  vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
+  part(float(gl_InstanceID),c);
+  vq=loc;vc=col;vS=shp;
+  gl_Position=vec4(pos*uZoom*vec2(uR.y/uR.x,1.),0,1);
+}`;
+// shape.x: 0 disc, 1 hexagon, 2 streak (tail x=-1, head x=1), 3 soft point, 4 flame, 5 snowflake
+const PART_FRAG = COMMON + `
+in vec2 vq; flat in vec3 vc; flat in vec3 vS; out vec4 o;
+void main(){
+  float a,d=length(vq);
+  if(vS.x<1.5){
+    if(vS.x>.5){vec2 p=abs(vq);d=max(p.x*.866+p.y*.5,p.y)/.88;}
+    float e=max(vS.y,fwidth(d)*1.5);
+    a=ss(1.,1.-e,d)*(1.+vS.z*ss(.4,.95,d));
+  }else if(vS.x<2.5){
+    float x=vq.x*.5+.5;
+    x=clamp(x,0.,1.);a=(pow(x,vS.y)+vS.z*ss(.93,.985,x))*ss(1.,.975,x)*exp(-3.5*vq.y*vq.y);
+  }else if(vS.x<3.5){
+    a=max(0.,exp(-d*d*5.)-.0067);
+  }else if(vS.x>4.5){
+    float k=1.0471976,g=mod(atan(vq.y,vq.x)+k*.5,k)-k*.5,w=.035+vS.y*.1,e=max(vS.y,fwidth(d)*2.);vec2 p=d*vec2(cos(g),abs(sin(g)));
+    float b=max(p.y-w,p.x-.9);
+    for(int i=0;i<3;i++){float x=.3+.22*float(i),l=.26-.05*float(i);vec2 q=p-vec2(x,0);q=vec2(q.x*.5+q.y*.866,q.y*.5-q.x*.866);b=min(b,max(abs(q.y)-w*.8,max(q.x-l,-q.x)));}
+    a=ss(e*.28,-e*.12,b)*ss(1.,.9,d)*exp(-vS.y*.8);
+  }else{
+    vec2 p=vec2(vq.x/(.62-.34*vq.y),vq.y*1.05);d=length(p);
+    a=ss(1.,1.-vS.y,d)*(.55+.9*ss(1.,0.,d));
+  }
+  o=vec4(vc*a,1);
+}`;
+
+const SNOW = `
+void part(float id,vec2 c){
+  vec3 r=R(id,1.),q=R(id,2.);
+  float l=fract(r.y+uP*cyc(.4+q.x)),s=mix(.0025,.011,pow(q.y,5.));
+  vec2 p=vec2((r.x*2.-1.)*EX*1.1+.06*wav(1.,q.z),mix(1.05,-1.05,l)*EY);
+  col=c3*mix(.12,.7,q.z)*ss(0.,.1,l);shp=vec3(0,.8,0);quad(p,vec2(1,0),vec2(s),c);
+}`;
+
+// Shared by both mountain scenes. Camera is static; light, sky and snow move.
+const TERRAIN = `
+float hgt(vec2 p,int o){
+  float a=.5,s=0.;vec2 q=p*1.3+uSeed*3.1;
+  for(int i=0;i<o;i++){float n=1.-abs(vn2(q)*2.-1.);s+=a*n*n;q=mat2(1.6,1.2,-1.2,1.6)*q+7.3;a*=.47;}
+  vec2 m=(p-vec2(uB,3.1))*vec2(1.,1.25);
+  return s*.36-.32+uA*exp(-2.1*sqrt(dot(m,m)+.012))*(.75+.7*s)+.03*p.y;
+}
+// Returns distance, or -1 for sky.
+float hit(vec3 ro,vec3 rd){
+  float t=.8;
+  if(rd.y>.42)return -1.;
+  for(int i=0;i<90;i++){
+    vec3 p=ro+rd*t;float d=p.y-hgt(p.xz,5);
+    if(d<.0012*t)return t;
+    t+=max(.006*t,d*.45);
+    if(t>9.)break;
+  }
+  return -1.;
+}
+vec3 nrm(vec3 p,float t){
+  float e=.0022*t;
+  return normalize(vec3(hgt(p.xz-vec2(e,0),8)-hgt(p.xz+vec2(e,0),8),2.*e,hgt(p.xz-vec2(0,e),8)-hgt(p.xz+vec2(0,e),8)));
+}
+`;
+
+const PALETTES = [
+  ['#0a0401', '#5a2606', '#d9822b', '#ffe6b0'], ['#02040f', '#0f2566', '#3f7be0', '#dbe9ff'],
+  ['#050505', '#2e2e30', '#8c8c90', '#ffffff'], ['#0c0101', '#5e0a0a', '#d8321f', '#ffd0a0'],
+  ['#020a06', '#12402c', '#4c9a68', '#e2f7d4'], ['#080212', '#3d1470', '#9a4fd8', '#f5dcff'],
+  ['#01090c', '#0c4552', '#3aa2ab', '#dcfbf5'], ['#0d0509', '#5c2742', '#c9708c', '#ffe3dc'],
+  ['#0b0a07', '#54452e', '#b39a6c', '#fff4d8'], ['#04081a', '#123a78', '#e0702c', '#ffe9cf'],
+  ['#0a0312', '#7a1f4f', '#4f6fe0', '#ffe0f0'], ['#03100d', '#8c2018', '#3f8f5a', '#fff0d2'],
+];
+
+const NAMES = 'ALPHA AND OMEGA, YAHWEH, ELOHIM, PRINCE OF PEACE, REDEEMER, LAMB OF GOD, HEALER, EMMANUEL, KING OF KINGS, MIGHTY GOD, SAVIOR, EL SHADDAI, LION OF JUDAH, GOOD SHEPHERD, JEHOVAH JIREH, LIVING WATER, HOLY ONE, WONDERFUL COUNSELOR, DELIVERER, LIGHT OF THE WORLD';
+const ISAIAH = `Who hath believed our report? and to whom is the arm of the LORD revealed? 2 For he shall grow up before him as a tender plant, and as a root out of a dry ground: he hath no form nor comeliness; and when we shall see him, there is no beauty that we should desire him. 3 He is despised and rejected of men; a man of sorrows, and acquainted with grief: and we hid as it were our faces from him; he was despised, and we esteemed him not. 4 Surely he hath borne our griefs, and carried our sorrows: yet we did esteem him stricken, smitten of God, and afflicted. 5 But he was wounded for our transgressions, he was bruised for our iniquities: the chastisement of our peace was upon him; and with his stripes we are healed. 6 All we like sheep have gone astray; we have turned every one to his own way; and the LORD hath laid on him the iniquity of us all. 7 He was oppressed, and he was afflicted, yet he opened not his mouth: he is brought as a lamb to the slaughter, and as a sheep before her shearers is dumb, so he openeth not his mouth.`;
+
+// ---- Text painters: return the canvases that become uT and uT2 ----
+// Windows does not have the Mac fonts, so each one names a close relative to use instead.
+const FONT_LIKE = {
+  'Helvetica Neue': 'Arial', 'Avenir Next': 'Segoe UI', 'Futura': 'Century Gothic, Segoe UI', 'Gill Sans': 'Gill Sans MT, Trebuchet MS',
+  'Baskerville': 'Baskerville Old Face, Palatino Linotype', 'Didot': 'Bodoni MT, Constantia', 'Snell Roundhand': 'Segoe Script',
+};
+const fontOf = name => FONT_LIKE[name] ? `${name}, ${FONT_LIKE[name]}, sans-serif` : name;
+function newCanvas(w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, w, h); x.fillStyle = '#fff';
+  return [c, x];
+}
+// 8 rows of names, each stretched to tile exactly across the texture.
+function paintRows(s) {
+  const [c, x] = newCanvas(4096, 512);
+  const words = s.words.split(/[,\n]/).map(w => w.trim()).filter(Boolean);
+  if (!words.length) return c;
+  x.font = `bold 50px ${fontOf(s.font)}`; x.textBaseline = 'middle';
+  for (let r = 0; r < 8; r++) {
+    let line = '', i = r * 3;
+    do line += words[i++ % words.length] + '   '; while (x.measureText(line).width < 4000);
+    x.save(); x.translate(0, r * 64 + 34); x.scale(4096 / x.measureText(line).width, 1); x.fillText(line, 0, 0); x.restore();
+  }
+  return c;
+}
+function paintBigWord(s) {
+  const [c, x] = newCanvas(2048, 1024);
+  const lines = s.text.split('\n').filter(l => l.trim());
+  if (!lines.length) return c;
+  x.font = `900 400px ${fontOf(s.font)}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  const size = Math.min(620 / lines.length ** .8, 400 * 1780 / Math.max(...lines.map(l => x.measureText(l).width)));
+  x.font = `900 ${size}px ${fontOf(s.font)}`;
+  lines.forEach((l, i) => x.fillText(l, 1024, 512 + (i - (lines.length - 1) / 2) * size * 1.02));
+  return c;
+}
+function paintWordTile(s) {
+  const text = (s.text.replace(/\n/g, ' ').trim() || ' ') + ' ';
+  const m = newCanvas(1, 1)[1]; m.font = `900 400px ${fontOf(s.font)}`;
+  const width = m.measureText(text).width, w = Math.max(64, Math.min(4096, Math.round(width)));
+  const [c, x] = newCanvas(w, Math.max(16, Math.round(w / width * 440)));
+  x.scale(w / width, w / width); x.font = m.font; x.textBaseline = 'middle'; x.fillText(text, 0, 232);
+  return c;
+}
+function paintPage(s) {
+  const [c, x] = newCanvas(2048, 2048);
+  const words = s.words.split(/\s+/).filter(Boolean), rows = 46, lh = 2048 / rows;
+  if (!words.length) return c;
+  x.font = `bold 37px ${fontOf(s.font)}`; x.textBaseline = 'middle';
+  [[24, 330], [420, 830], [1316, 330], [1710, 310]].forEach(([left, width], col) => {
+    let i = col * 41 % words.length;
+    x.fillRect(left + width + 28, 0, 3, 2048);
+    for (let r = 0; r < rows; r++) {
+      if (col !== 1 && (r + col * 5) % 13 > 10) continue;
+      const line = []; let used = 0;
+      while (line.length < 40) {
+        const w = words[i % words.length], ww = x.measureText(w).width;
+        if (line.length && used + ww + line.length * 9 > width) break;
+        line.push([w, ww]); used += ww; i++;
+      }
+      const gap = line.length > 1 ? (width - used) / (line.length - 1) : 0;
+      let px = left;
+      for (const [w, ww] of line) { x.fillText(w, px, (r + .5) * lh, width); px += ww + gap; }
+    }
+  });
+  return c;
+}
+
+// params: [label, min, max, default] map to uA, uB, uC. count is particles at 16:9.
+const SCENES = [
+  { id: 'embers', name: 'Ember Drift', tag: 'Particles', colors: ['#000000', '#1c0a02', '#e07a24', '#ffe9a8'], glow: .55, count: 420,
+    params: [['Lens swirl', 0, 2, 1], ['Light size', .4, 2.5, 1], ['Big lights', 0, 24, 9]],
+    part: `void part(float id,vec2 c){
+      vec3 r=R(id,1.),q=R(id,2.),s=R(id,3.);
+      float l=fract(q.x+uP*cyc(.4+.8*r.z)),fade=ss(0.,.22,l)*ss(1.,.78,l);
+      bool big=id<uC;
+      vec2 p=(r.xy*2.-1.)*vec2(EX,EY)*1.08;
+      p=rot((l-.5)*.35*uA*(big?.3:1.))*p*(1.+.22*(l-.5))+(s.xy-.5)*.35*(l-.5);
+      float rr=length(p),z=(big?mix(.09,.27,q.y*q.y):mix(.005,.036,pow(q.y,2.6)))*uB;
+      float st=big?1.:1.+uA*rr*rr*.7*step(z,.02*uB);
+      vec2 t=rr>1e-4?vec2(-p.y,p.x)/rr:vec2(1,0);
+      if(big){col=mix(c2,c3,.12*s.z)*mix(.55,.2,q.y);shp=vec3(0,.45,.1);}
+      else{col=mix(c2,c3,s.z*s.z)*mix(.35,4.2,pow(s.y,3.))*mix(1.5,.7,q.y);shp=vec3(st>1.6?0.:1.,.22,.5);}
+      if(s.x>.92)col=mix(col,vec3(.5,.02,.01)*length(c2),.7);
+      col*=fade*(.8+.2*wav(2.+3.*q.z,q.z));quad(p,t,vec2(z*st,z),c);}` },
+
+  { id: 'lanterns', name: 'Lantern Rise', tag: 'Particles', colors: ['#000000', '#1f0c00', '#e8931c', '#ffe0a0'], glow: .8, count: 75,
+    params: [['Light size', .4, 2.5, 1], ['Sway', 0, 3, 1]],
+    part: `void part(float id,vec2 c){
+      vec3 r=R(id,1.),q=R(id,2.),s=R(id,3.);
+      float l=fract(r.y+uP*cyc(.35+.7*q.x)),z=mix(.018,.095,pow(q.y,1.8))*uA;
+      vec2 p=vec2((r.x*2.-1.)*EX*1.05+.05*uB*wav(1.,q.z)+.02*uB*wav(2.,s.x),mix(-1.12,1.12,l)*EY);
+      col=mix(c2,c3,s.y*s.y*.6)*mix(.1,1.5,s.z*s.z)*(.85+.15*wav(3.,s.x));shp=vec3(0,.38,-.35);quad(p,vec2(1,0),vec2(z),c);}` },
+
+  { id: 'rain', name: 'Golden Rain', tag: 'Particles', colors: ['#0b0400', '#4a2204', '#e08a26', '#fff0b8'], glow: .6, count: 1100,
+    params: [['Trail length', .2, 2.5, 1], ['Thickness', .4, 3, 1]],
+    frag: `vec3 scene(vec2 u){
+      float n=cells(1.),a=.5+gn(vec3(u.x*7.,u.y*.35,uP*n),n),b=.5+gn(vec3(u.x*34.,u.y*.7,uP*n),n);
+      return c0+c1*(.3*a*a*a+.55*b*b*a);}`,
+    part: `void part(float id,vec2 c){
+      vec3 r=R(id,1.),q=R(id,2.),s=R(id,3.);
+      float len=mix(.12,.62,q.x)*uA,l=fract(r.y+uP*cyc(.9+2.2*q.z));
+      float y=mix(EY,-EY-len,l),w=mix(.0018,.0078,q.y*q.y)*uB;
+      col=mix(c2,c3,s.x*s.x)*mix(.12,3.2,pow(s.y,3.));shp=vec3(2,1.7,1.);
+      quad(vec2((r.x*2.-1.)*EX*1.01,y+len*.5),vec2(0,-1),vec2(len*.5,w),c);}` },
+
+  { id: 'river', name: 'River of Light', tag: 'Particles', colors: ['#0a0400', '#3a1a03', '#e08a26', '#fff0b8'], glow: .6, count: 25200,
+    params: [['Trail length', .3, 2, 1], ['Thickness', .4, 3, 1]],
+    frag: `vec3 scene(vec2 u){float n=cells(1.),b=.5+gn(vec3(u.x*9./(1.+max(0.,-u.y-.1)*2.),0.,uP*n),n);
+      return c0+c1*b*b*(.3+.35*exp(-sq(u.y+.35)*9.));}`,
+    part: `const float D=2.6;
+      vec2 path(float x,float s){
+        float Rr=.6,W=.95*EY+.55,a=(s-W)/Rr;vec2 yz;
+        if(s<W)yz=vec2(Rr+W-s,0);else if(a<1.5708)yz=vec2(Rr-Rr*sin(a),Rr-Rr*cos(a));else yz=vec2(0,Rr+s-W-Rr*1.5708);
+        return vec2(x,yz.x-.62)*D/(D-min(yz.y,2.25));}
+      void part(float id,vec2 c){
+        float st=floor(id/14.),sg=mod(id,14.);vec3 r=R(st,1.),q=R(st,2.),k=R(st,3.);
+        float len=mix(.12,.5,q.x)*uA,T=.95*EY+.55+.95+1.3,head=fract(r.y+uP*cyc(.8+1.6*q.z))*(T+len);
+        float t=(sg+c.x*.5+.5)/14.,s=head-len*(1.-t),x=(r.x*2.-1.)*EX*1.02;
+        vec2 a=path(x,s),b=path(x,s+.004),d=normalize(b-a);
+        float w0=mix(.0017,.0058,q.y*q.y)*uB*length(b-a)/.004,w=max(w0,PX*1.2);
+        col=mix(c2,c3,k.x*k.x)*mix(.12,3.2,pow(k.y,3.))*w0/w;shp=vec3(2,1.6,1.);
+        pos=a+vec2(-d.y,d.x)*c.y*w;loc=vec2(t*2.-1.,c.y);}` },
+
+  { id: 'burst', name: 'Starburst', tag: 'Particles', colors: ['#01020a', '#121a3a', '#5f78b8', '#eef2ff'], glow: .5, count: 3600,
+    params: [['Center height', -1.3, .6, -1.05], ['Trail length', 0, 3, 1]],
+    frag: `vec3 scene(vec2 u){
+      vec2 p=u-vec2(0,uA);float r=length(p),n=cells(1.);vec2 d=p/max(r,1e-3);
+      float a=.5+gn(vec3(d*9.,uP*n),n),b=.5+gn(vec3(d*42.,uP*n),n);
+      return c0+c1*(a*a*.55+a*b*b*1.5)*ss(.05,.7,r)*exp(-r*.55);}`,
+    part: `void part(float id,vec2 c){
+      vec3 r=R(id,1.),q=R(id,2.),s=R(id,3.);
+      float l=fract(r.y+uP*cyc(.35+.8*q.x)),a=TAU*r.x,rad=.08+pow(l,1.6)*(2.4+EX*.7);
+      vec2 d=vec2(cos(a),sin(a)),p=vec2(0,uA)+d*rad;float f=ss(0.,.25,l)*ss(1.,.85,l);
+      if(id<uR.x/uR.y*800.){float z=mix(.0035,.0115,q.y*q.y);col=mix(c2,c3,s.x)*mix(.3,3.5,pow(s.y,3.))*f;shp=vec3(3,0,0);quad(p,d,vec2(z),c);}
+      else{float len=rad*mix(.08,.42,q.y)*uB;col=mix(c1,mix(c2,c3,s.x),s.z)*mix(.06,1.2,pow(s.y,3.))*f;shp=vec3(2,1.4,.6);
+        quad(p-d*len*.5,d,vec2(len*.5,.0011+.0016*rad*q.z),c);}}` },
+
+  { id: 'cosmos', name: 'Cosmos', tag: 'Particles', colors: ['#010207', '#0a1636', '#4f82e0', '#e2eeff'], glow: .8, count: 1300,
+    params: [['Spread', .3, 2, 1], ['Star size', .4, 3, 1]],
+    frag: `vec3 scene(vec2 u){float n=cells(1.),a=.5+fbm(u*1.1,n,4);return c0+c1*a*a*a*1.5*exp(-dot(u*vec2(.45,1.),u*vec2(.45,1.))*1.4);}`,
+    part: `void part(float id,vec2 c){
+      vec3 r=R(id,1.),q=R(id,2.),s=R(id,3.);
+      float a=TAU*r.x,g=sqrt(-2.*log(1.-r.y*.985))*.42*uA;
+      vec2 p=g*vec2(cos(a)*EX*.72,sin(a)*.85)+orb(.03+.06*q.x,q.y)*(s.x>.5?1.:-1.);
+      float z=mix(.0045,.017,pow(q.z,5.))*uB;
+      col=mix(c2,c3,s.y*s.y)*mix(.1,3.,pow(s.z,3.))*(.6+.4*wav(1.+3.*q.x,s.x));shp=vec3(3,0,0);quad(p,vec2(1,0),vec2(z),c);}` },
+
+  { id: 'candles', name: 'Candles', tag: 'Particles', colors: ['#050100', '#4a1503', '#ff8a2e', '#ffe3b0'], glow: .75, count: 44,
+    params: [['Flame size', .4, 2.2, 1], ['Flicker', 0, 2, 1]],
+    frag: `vec3 scene(vec2 u){float n=cells(1.5),a=.5+fbm(vec2(u.x*1.2,u.y*.5),n,3);
+      return c0+c1*a*(ss(.45,-1.,u.y)*.85+.5*exp(-sq((u.y+.25)*2.2)));}`,
+    part: `void part(float id,vec2 c){
+      vec3 r=R(id,1.),q=R(id,2.),s=R(id,3.);
+      float z=mix(.04,.115,q.x)*uA,fl=1.+uB*(.1*wav(5.+4.*q.y,q.z)+.07*wav(11.+5.*q.z,q.x));bool fr=r.z>.45;
+      float x=(fract(id*.6180340+R(0.,9.).x)*2.-1.)*EX*1.02;
+      vec2 p=vec2(x+uB*.004*wav(4.,q.x),mix(-.92,.32,pow(r.y,.85))+z*.1*fl);
+      col=mix(c2,c3,.12+.5*s.x)*mix(.3,1.25,s.y*s.y)*fl;shp=vec3(fr?4.:0.,fr?.55:.3,0);
+      quad(p,vec2(1,0),fr?vec2(z*.85,z*1.55*fl):vec2(z*.9),c);}` },
+
+  { id: 'trails', name: 'Light Trails', tag: 'Light', colors: ['#010108', '#1a1a7c', '#6a72ff', '#fff0e6'], glow: .6,
+    params: [['Pinch', .15, .9, .34], ['Fine lines', 0, 2, 1]],
+    frag: `vec3 scene(vec2 u){
+      float w=sqrt(uA*uA+u.x*u.x*.5),c=u.y/w,m=ss(1.12,.86,abs(c));vec3 col=c0+c1*.14*m*(.3+u.x*u.x*.4);
+      float f=5.;
+      for(float i=0.;i<5.;i++){
+        float y=c*f+i*3.7,j=floor(y),e=y-j-.5;vec3 r=h3(vec3(j,i,5)),q=h3(vec3(j,i,6));
+        float n=cells(1.6+1.6*r.x),fl=.36+gn(vec3(j*3.3,i*9.1,u.x*.55*(r.y>.5?1.:-1.)+uP*n),n)*1.25;
+        float wd=mix(.1,.24,r.z),aa=max(wd,PX/w*f*.8),ln=exp(-e*e/(aa*aa))*wd/aa;
+        float s=pow(clamp(fl,0.,1.),2.4)*pow(q.x,1.8)*(i<2.?.8:uB)*(1.7-i*.18);
+        col+=ln*s*m*(mix(c1*1.6,c2,q.y)+c3*pow(q.z,3.)*1.6)*(.55+.45*abs(c));
+        f*=2.1;
+      }
+      float n=cells(2.);
+      for(float s=-1.;s<2.;s+=2.){float e=(c-s*.93)/.055,fl=.42+gn(vec3(s*8.,3.,u.x*.7+uP*n*s),n);col+=exp(-e*e)*fl*fl*(c2*1.6+c3*1.3*fl);}
+      return col;}` },
+
+  { id: 'curtain', name: 'Curtain Light', tag: 'Light', colors: ['#0b0502', '#4a2811', '#b87c42', '#ffe2b4'], glow: .25,
+    params: [['Folds', 3, 24, 10], ['Top light', 0, 2, 1]],
+    frag: `vec3 scene(vec2 u){
+      float n=cells(1.4),x=u.x+.03*gn(vec3(u*vec2(1.,.8),uP*n),n);
+      float a=gn(vec3(x*uA*.35,u.y*.12,uP*n),n),b=gn(vec3(x*uA+9.,u.y*.1,uP*n),n),d=gn(vec3(x*uA*3.1,u.y*.08,uP*n),n);
+      float f=clamp(.5+a*.55+b*.5+d*.28,0.,1.),y=u.y*.5+.5;
+      float l=mix(.42,1.,ss(0.,1.,y))+uB*.55*exp(-(1.-y)*(1.-y)*7.-u.x*u.x*.55);
+      l*=1.-.35*exp(-sq((y-.35)*3.)-u.x*u.x*5.);
+      return pal(f*(.35+.65*f)*l*1.2);}` },
+
+  { id: 'glass', name: 'Fluted Glass', tag: 'Color', colors: ['#080200', '#6b1c02', '#e08a12', '#ffe27a'], glow: .2,
+    params: [['Flutes', 8, 90, 42], ['Refraction', 0, 3, 1.2], ['Contrast', .3, 2, 1]],
+    frag: `vec3 scene(vec2 u){
+      float k=uA/3.5556,x=u.x*k,i=floor(x),f=x-i-.5,n=cells(2.);
+      vec2 q=vec2((i+.5+f*(1.+uB*5.))/k,u.y+f*.12*uB);vec3 r=h3(vec3(i,2,3));q.y+=(r.x-.5)*.16;
+      float v=.4+uC*(1.05*gn(vec3(q*vec2(1.7,1.05),uP*n),n)+.75*gn(vec3(q*vec2(3.6,1.9)+7.,uP*n),n));
+      float e=abs(f)*2.,aa=PX*k*2.;
+      vec3 col=pal(v)*mix(1.,.72,e*e);
+      col*=1.-.8*ss(.86-aa,.97,e);
+      return col+pal(v+.2)*.22*exp(-sq((f+.36)*18.));}` },
+
+  { id: 'blocks', name: 'Window Blocks', tag: 'Color', colors: ['#050100', '#7a0a04', '#f0641a', '#ffc266'], glow: .3,
+    params: [['Columns', 1, 7, 3], ['Ribs', 10, 90, 46], ['Rows', 1, 4, 2]],
+    frag: `vec3 scene(vec2 u){
+      float cl=floor(uA+.5),rw=floor(uC+.5),ry=u.y*uB*.5,ri=floor(ry),rf=ry-ri-.5;
+      float w=EX,n=cells(2.);vec3 rr=h3(vec3(ri,1,8));
+      vec2 q=vec2(u.x,(ri+.5+rf*2.6)/uB*2.);
+      vec2 g=vec2((q.x/w*.5+.5)*cl,(q.y*.5/EY+.5)*rw),id=floor(g),f=g-id-.5;
+      vec3 col=c0;
+      for(float dx=-1.;dx<2.;dx++){
+        vec2 j=id+vec2(dx,0);if(j.x<0.||j.x>=cl||j.y<0.||j.y>=rw)continue;
+        vec3 r=h3(vec3(j,21));vec2 p=(f-vec2(dx,0))*vec2(1.+(rf*rf*4.-.4)*.13*(.5+rr.x),1.);
+        float narrow=mix(.4,.27,step(.7,r.x)),b=ss(.055,-.06,abs(p.x)-narrow)*ss(.05,-.05,abs(p.y)-.42);
+        float a=.5+gn(vec3(q*vec2(1.6,1.1)+j*5.,uP*n),n)*1.1,hot=clamp(r.y*.55+(a-.5)*.8+abs(p.x)*.45,0.,1.);
+        col+=b*mix(c1,mix(c2,c3,hot*hot*hot),ss(.15,.95,hot))*(.1+a*a*1.35)*(.7+.3*wav(1.,r.z));
+        float ed=exp(-sq((abs(p.x)-narrow-.06)*28.))*ss(.36,.1,abs(p.y))*ss(.35,.75,a);col+=ed*c2*.5;
+      }
+      float s=ss(.5,.1,abs(rf));return c0+(col-c0)*mix(.12,1.15,s*s)*(.75+.5*rr.y);}` },
+
+  { id: 'steps', name: 'Light Steps', tag: 'Color', colors: ['#080000', '#5c0502', '#c23a12', '#ff9a50'], glow: .12,
+    params: [['Bars', 1, 25, 7], ['Height', .4, 2.5, 1], ['Movement', 0, 2, .7]],
+    frag: `vec3 scene(vec2 u){
+      float N=floor(uA+.5),i=floor((u.x/EX*.5+.5)*N),c=(i+.5)/N*2.-1.,y=u.y/EY*.5+.5;
+      float w=uC*(.12*wav(1.,-abs(c)*.22)+.05*wav(2.,abs(c)*.4+.2));
+      return pal(exp(-pow(max(0.,y+.1)/(uB*(.82+w-.3*c*c)),1.25)*1.5)*(1.-.5*c*c)*(1.03+w*.5));}` },
+
+  { id: 'bars', name: 'Color Bars', tag: 'Color', colors: ['#03070f', '#0b4a8c', '#d9641c', '#dfe6ee'], glow: .05, vignette: 0,
+    params: [['Direction (0 = rows, 1 = columns)', 0, 1, 0], ['Bar size', .4, 3, 1], ['Pixel blocks', 0, 1, 1]], steps: { 0: 1, 2: 1 },
+    frag: `vec3 cp(float t){t=fract(t)*7.;float f=ss(.1,.9,fract(t));
+        vec3 a[8]=vec3[8](c0,c1,mix(c1,c3,.35),c3,mix(c2,c3,.28),c2,c2*vec3(.5,.18,.12),c0);int i=int(t);return mix(a[i],a[i+1],f);}
+      vec3 scene(vec2 u){
+        vec2 E=vec2(EX,EY);if(uA>.5){u=u.yx;E=E.yx;}
+        float y=u.y+E.y,ac=0.,j=0.,h=0.;vec3 r;
+        for(;j<220.;j++){r=h3(vec3(j,3,3));h=mix(.03,.2,r.x*r.x)*uB;if(y<ac+h)break;ac+=h;}
+        vec3 q=h3(vec3(j,4,3));float k=mix(5.,15.,q.x)/uB,x=uC>.5?(floor(u.x*k)+.5)/k:u.x;
+        float dir=q.y>.5?1.:-1.;return cp(x*mix(.09,.32,q.z)+r.y+dir*uP*cyc(.35+.6*r.z)+.06*wav(1.,r.z));}` },
+
+  { id: 'softsky', name: 'Soft Sky', tag: 'Color', colors: ['#2b1f52', '#8f3f62', '#e08a92', '#ffd9b8'], glow: .1,
+    params: [['Angle', -90, 90, 35], ['Stretch', 1, 5, 2.4], ['Contrast', .3, 2, 1]],
+    frag: `vec3 scene(vec2 u){
+      vec2 p=rot(radians(uA))*u*vec2(1./uB,1.)*vec2(1.5,1.)+orb(.12,0.);float n=cells(1.6);
+      vec2 w=vec2(gn(vec3(p*.9,uP*n),n),gn(vec3(p*.9+31.,uP*n),n));
+      float v=.48+uC*(.85*gn(vec3(p*.75+w*.7,uP*n),n)+.3*gn(vec3(p*2.+w*1.4,uP*n),n)+.1*gn(vec3(p*vec2(3.,6.)+w,uP*n),n));
+      return pal(v-.12*u.y);}` },
+
+  { id: 'horizon', name: 'Warm Horizon', tag: 'Color', colors: ['#010000', '#3a1405', '#c06a34', '#ffe0b4'], glow: .15,
+    params: [['Horizon height', -1, 1, -.25], ['Softness', .2, 2, 1], ['Waves', 0, 2, .6]],
+    frag: `vec3 scene(vec2 u){
+      float n=cells(1.8),w=gn(vec3(u.x*.8,u.y*.5,uP*n),n)*.5+gn(vec3(u.x*2.1,u.y*1.1,uP*n),n)*.2+gn(vec3(u.x*5.,u.y*3.,uP*n),n)*.05;
+      return pal(ss(uB,-uB,u.y-uA+w*uC));}` },
+
+  { id: 'room', name: 'Light Room', tag: 'Color', colors: ['#0c4258', '#2f8aa6', '#9fd6da', '#e6fbf6'], glow: .12, vignette: .15,
+    params: [['Depth', .3, 4, 1.1], ['Light movement', 0, 2, 1]],
+    frag: `vec3 scene(vec2 u){
+      vec2 B=vec2(EX-.09,EY-.09);float cam=2.3;vec2 a=abs(u);
+      if(a.x>B.x||a.y>B.y){float e=max(a.x-B.x,a.y-B.y)/.09;return pal(.4+.12*u.y+.1*u.x/EX+.2*ss(.12,.0,e));}
+      vec3 rd=vec3(u,cam);
+      float tx=B.x/max(a.x,1e-4),ty=B.y/max(a.y,1e-4),tz=(cam+uA)/cam,t=min(tz,min(tx,ty));
+      vec3 p=vec3(u*t,cam*(t-1.)),N=t==tz?vec3(0,0,-1):t==tx?vec3(-sign(u.x),0,0):vec3(0,-sign(u.y),0);
+      vec3 L=vec3(vec2(-.35,.35)*B+orb(.55*uB,0.)*vec2(B.x*.8,.5),.35*uA),d=L-p;float r=dot(d,d);
+      float dif=max(0.,dot(N,d)/sqrt(r))/(1.+r*.55);
+      vec3 e=vec3(B-abs(p.xy),uA-p.z);
+      float ao=1.;if(N.x==0.)ao*=1.-.4*exp(-e.x*5.);if(N.y==0.)ao*=1.-.4*exp(-e.y*5.);if(N.z==0.)ao*=1.-.4*exp(-e.z*5.);
+      float edge=.1*exp(-min(min(N.x==0.?e.x:9.,N.y==0.?e.y:9.),N.z==0.?e.z:9.)*70.);
+      return pal((.24+dif*.72+.14*(N.y>0.?1.:0.)+(N.z<0.?.1:0.))*ao+edge);}` },
+
+  { id: 'sky', name: 'Open Sky', tag: 'Nature', colors: ['#0a4a7c', '#3f9ac8', '#7d8a96', '#ffffff'], glow: .1, vignette: .15,
+    params: [['Clouds', 0, 1, .55], ['Cloud size', .4, 2.5, 1], ['Softness', .1, 1, .4]],
+    frag: `vec3 scene(vec2 u){
+      vec2 p=u*.85/uB+orb(.22,0.)+3.;float n=cells(1.4);
+      vec2 q=vec2(fbm(p,n,3),fbm(p+vec2(8.3,2.1),n,3));p+=q*.32;
+      float d=fbm(p,n,7)*1.15,e=fbm(p+vec2(-.07,.13),n,6)*1.15;
+      float cov=ss(-uC*.55,uC*.55,d+(uA-.5)*1.1);
+      float lit=clamp(.74+(d-e)*1.5-(d+uA-.6)*.95,0.,1.);
+      vec3 sky=mix(c0,c1,clamp(.45+q.y*.9-u.y*.3,0.,1.));
+      return mix(sky,mix(c2,c3,lit*lit*(3.-2.*lit)),cov);}` },
+
+  { id: 'heaven', name: 'Heaven Opens', tag: 'Nature', colors: ['#2a130d', '#8a4a34', '#dd9f6c', '#fff2d2'], glow: .55,
+    params: [['Center light', 0, 3, .7], ['Swirl', -2, 2, .5]],
+    frag: `float cl(vec3 p,float n){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*gn(p,n);p=p*2.+vec3(13.7,5.1,0.);n*=2.;a*=.52;}return s;}
+      vec3 scene(vec2 u){
+        float r=length(u)+.001,lr=log(r),a=atan(u.y,u.x)+lr*uB,n=cells(1.5);
+        vec3 p=vec3(vec2(cos(a),sin(a))*2.1+20.,lr*1.7-uP*n);
+        float w=gn(p*vec3(1.,1.,1.)+vec3(9.,0,0),n);p.xy+=w*.5;
+        float d=cl(p,n),e=cl(p+vec3(0.,0.,-.16),n);
+        float lit=clamp(.42+(d-e)*1.6+d*.7,0.,1.)*mix(1.,.62,ss(.3,1.9,r));
+        return pal(lit)+c3*uA*(.5*exp(-r*r*18.)+.38*exp(-r*2.7));}` },
+
+  { id: 'kingstar', name: 'Star over the Mountain', tag: 'Nature', colors: ['#030204', '#3a150b', '#c4623a', '#ffeadd'], glow: .35,
+    params: [['Mountain', .2, 1.6, .85], ['Peak position', -1.5, 1.5, 0], ['Star size', .3, 2.5, 1]],
+    frag: TERRAIN + `vec3 scene(vec2 u){
+      vec2 S=vec2(uB*.62,.22);vec2 q=u-S;float r=length(q),tw=1.+.1*wav(3.,0.)+.06*wav(7.,.3),z=uC*tw;
+      vec3 col=c0+c1*.05*exp(-r*1.4)+c3*.5*stars(u,.07);
+      vec3 rd=normalize(vec3(u.x,u.y+.42,2.3)),ro=vec3(0,.34,-.6);float t=hit(ro,rd);
+      if(t>0.){
+        vec3 p=ro+rd*t,N=nrm(p,t),L=normalize(vec3(uB+.25,1.7,1.7)-p);
+        float dif=max(0.,dot(N,L)),near=exp(-length(p.xz-vec2(uB,2.9))*1.25);
+        col=c0*.7+mix(c1,c2,dif)*(dif*dif*.42+.012)*near+c1*.012*max(0.,N.y);
+      }else{
+        col+=c3*(.0032*z*z/(r*r+.0006)*exp(-r*4.)+.0021*z/(abs(q.x)*3.+.004)*exp(-abs(q.y)*3.4/z)*.55+.0006*z/(abs(q.y)*3.+.004)*exp(-abs(q.x)*7./z));
+      }
+      col+=mix(c2,c3,.45)*(.3*exp(-r*5.5/z)+.03*exp(-r*2.2));
+      vec3 h=vec3(r-.80,r-.83,r-.86)/.045;col+=exp(-h*h)*.012*(.6+.4*sin(atan(q.y,q.x)*3.));
+      return col;}` },
+
+  { id: 'bethlehem', name: 'Bethlehem Night', tag: 'Nature', colors: ['#050818', '#16244f', '#3f93a8', '#eaf6ff'], glow: .3, count: 260, part: SNOW,
+    params: [['Mountain', .2, 1.6, .6], ['Star position', -1.5, 1.5, .55], ['Star size', .3, 2.5, 1]],
+    frag: TERRAIN.replace('vec2(uB,3.1)', 'vec2(-.1,3.1)') + `vec3 scene(vec2 u){
+      vec2 q=u-vec2(uB,.42);float r=length(q),z=uC*(1.+.08*wav(3.,0.)+.05*wav(7.,.4)),n=cells(1.4);
+      float cl=.5+fbm(vec2(u.x*.7,u.y*2.1+u.x*.3),n,5);
+      vec3 col=mix(c2*.4,c0,ss(-.3,.62,u.y+(cl-.5)*.5))+c1*cl*cl*1.1*ss(-.2,.7,u.y)+c3*stars(u,.09)*ss(0.,.7,u.y)*.5;
+      vec3 rd=normalize(vec3(u.x,u.y+.34,2.3)),ro=vec3(0,.34,-.6);float t=hit(ro,rd);
+      if(t>0.){
+        vec3 p=ro+rd*t,N=nrm(p,t),L=normalize(vec3(uB*1.6,1.7,2.4)-p);
+        float dif=max(0.,dot(N,L)),sn=ss(.55,.85,N.y+.12*(vn2(p.xz*30.)-.5));
+        vec3 alb=mix(c1*.32,mix(c2,c3,.45),sn);
+        vec3 g=alb*(dif*dif*.34+.012+.035*max(0.,N.y));
+        col=mix(g,mix(c1,c2,.55)*.3,1.-exp(-max(0.,t-2.2)*.2));
+      }else{
+        q=rot(.62)*q;
+        for(int i=0;i<2;i++){float l=i==0?1.15:.5;col+=c3*.0016*z/(abs(q.y)*2.6+.0032)*exp(-abs(q.x)/(l*.32*z));q=q.yx;}
+        col+=c3*.0016*z*z/(r*r+.0005)*exp(-r*4.);
+      }
+      float ms=.5+fbm(vec2(u.x*.9,u.y*3.),n,3);col+=c2*.16*ms*exp(-sq((u.y+.3)*4.));
+      return col+c3*(.13*exp(-r*5./z)+.03*exp(-r*1.7));}` },
+
+  { id: 'frost', name: 'Frost', tag: 'Nature', colors: ['#1a1a5c', '#4a5fd0', '#b06ab8', '#ffe4ea'], glow: .2,
+    params: [['Crystal size', .4, 2.5, 1], ['Relief', .2, 2, 1]],
+    frag: `float fea(vec2 p,float sd){
+        vec2 i=floor(p),f=p-i;float best=0.;
+        for(float y=-1.;y<2.;y++)for(float x=-1.;x<2.;x++){
+          vec2 g=vec2(x,y);vec3 r=h3(vec3(i+g,sd)),q=h3(vec3(i+g,sd+1.));
+          vec2 l=rot(r.z*TAU)*(f-g-r.xy);l.y+=.22*l.x*l.x*(q.x-.5)*4.;
+          float a=l.x+.5,b=abs(l.y),wd=.42*ss(-.05,.25,a)*ss(1.15,.35,a);
+          wd=max(wd,1e-4);float env=ss(wd,wd*.25,b)*step(0.,a);
+          float br=(a*1.-b*1.25)*15.+q.y*9.+.6*sin(b*22.+q.z*6.);
+          float ba=pow(.5+.5*sin(br*2.2),1.6),sp=exp(-b*46.);
+          float fine=.5+.5*sin((b*2.+a)*70.+sin(br*2.2)*2.);
+          best=max(best,env*(.3+.5*ba+.14*fine*ba+.4*sp)*(.55+.45*q.x));
+        }
+        return best;}
+      float H(vec2 p){return fea(p*1.15,10.)*1.+fea(p*2.3+5.,20.)*.55+fea(p*4.9+9.,30.)*.3;}
+      vec3 scene(vec2 u){
+        float n=cells(1.6);vec2 p=u/uA+.06*vec2(vn2(u*3.),vn2(u*3.+7.));
+        float e=max(PX*1.2,.003)/uA,h=H(p);vec2 g=vec2(H(p+vec2(e,0))-h,H(p+vec2(0,e))-h)/e*.085*uB;
+        vec3 N=normalize(vec3(-g,1.));
+        float base=.46+.95*gn(vec3(u*.62+N.xy*.38,uP*n),n)+.3*gn(vec3(u*1.4+4.,uP*n),n);
+        vec2 l=normalize(orb(1.,.1)+vec2(.4,.8));
+        float li=.5+.5*dot(N.xy,l)*1.5,sp=pow(clamp(dot(N,normalize(vec3(l,.9))),0.,1.),14.);
+        return pal(base+(h-.75)*.24)*(.35+li*.95)+c3*sp*.34*ss(.2,.9,base);}` },
+
+  { id: 'ripples', name: 'Ripples', tag: 'Nature', colors: ['#050505', '#3c3c3e', '#a2a2a6', '#f2f2f4'], glow: .15,
+    params: [['Rings', .4, 4, 1.4], ['Distortion', 0, 2, .3]],
+    frag: `vec3 scene(vec2 u){
+      float r=length(u),n=cells(1.6);vec2 d=u/max(r,1e-3);
+      float w=ss(0.,.4,r)*gn(vec3(d*1.6+r*.7,uP*n),n),s=gn(vec3(d*vec2(26.)*1.+r*2.,uP*n),n);
+      float x=pow(r,.8)*uA+.09*uB*w-uP*cyc(.5),f=fract(x);
+      float v=.1+.85*pow(f,1.2)*ss(1.,.8,f)+.16*exp(-sq((f-.3)*9.))+.5*w*uB*(.2+3.2*f*(1.-f));
+      v+=s*.09*ss(.35,1.7,r)*(.6+uB);
+      v+=(h3(vec3(gl_FragCoord.xy*1080./uR.y,3)).x-.5)*.16*ss(.8,1.9,r);
+      v=mix(v,.72+.5*w,exp(-r*r*70.)*.8);
+      return pal(v*mix(1.12,.6,ss(.6,2.1,r))+.03);}` },
+
+  { id: 'cross', name: 'Backlit Cross', tag: 'Cross', colors: ['#020100', '#2c190c', '#b88a52', '#fff3cc'], glow: .3,
+    params: [['Cross size', .3, 1.1, .64], ['Thickness', .08, .35, .18], ['Light rays', 0, 2, 1]],
+    frag: `vec3 lamp(vec2 u,vec2 L,float pw,float dz){
+        float acc=0.,r=length(u-L);
+        for(float i=0.;i<40.;i++){float t=(i+dz)/40.;vec2 q=mix(u,L,t);float k=length(q-L);
+          acc+=ss(-.004,.012,crossSd(q,uA,uB))*exp(-k*5.)*(1.-t*.45);}
+        float a=atan(u.y-L.y,u.x-L.x),n=cells(1.5);float ry=.75+.5*gn(vec3(vec2(cos(a),sin(a))*3.5,uP*n),n);
+        return pw*((c1*1.5+c2*.4)*uC*acc/40.*ry*exp(-r*1.15)*2.3);}
+      vec3 scene(vec2 u){
+        float d=crossSd(u,uA,uB),dz=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+        vec2 A=vec2(.3,.42)*uA+orb(.13*uA,.0),B=vec2(-.24,-.02)*uA+orb(.11*uA,.55);
+        vec3 col=c0+lamp(u,A,1.,dz)+lamp(u,B,.7,dz);
+        float ra=length(u-A),rb=length(u-B),o=ss(-PX,PX,d);
+        col+=o*(mix(c2,c3,exp(-ra*2.4))*exp(-ra*ra*7./uA)*1.25+mix(c2,c3,exp(-rb*3.))*exp(-rb*rb*10./uA)*.85);
+        return mix(col*.1,col,ss(-.012,.004,d));}` },
+
+  { id: 'shining', name: 'Shining Cross', tag: 'Cross', colors: ['#02040a', '#16233f', '#7fa2dc', '#ffffff'], glow: .3, count: 320, part: SNOW,
+    params: [['Cross size', .3, 1, .56], ['Thickness', .08, .35, .19], ['Floor light', 0, 2, 1]],
+    frag: `vec3 scene(vec2 u){
+      float fy=-.56,n=cells(1.5),fl=1.+.03*wav(2.,0.);vec2 O=vec2(0,fy+uA+.015);
+      if(u.y>fy){float d=crossSd(u-O,uA,uB);
+        float ms=.5+fbm(u*vec2(.9,1.4),n,4);
+        return c0+c1*(.08+.32*ms*exp(-max(d,0.)*1.5))*(.6+.4*ss(1.,-.6,u.y))+fl*(c3*1.15*ss(PX,-PX,d)+c2*(.3*exp(-max(d,0.)*13.)+.1*exp(-max(d,0.)*2.6)));}
+      float dp=.22/(fy-u.y+.06),q=fy-u.y;vec2 g=vec2(u.x*dp,dp*2.2);
+      float b=vn2(g*vec2(9.,7.)),e=vn2(g*vec2(26.,19.)),m=vn2(g*vec2(3.,3.));
+      float bump=(b-.5)*.6+(e-.5)*.4;vec2 rf=vec2(u.x+bump*.12*(.3+q),2.*fy-u.y+bump*.35*(.15+q));
+      float d=max(0.,crossSd(rf-O,uA,uB));
+      float li=exp(-abs(u.x)*1.15)*exp(-q*1.6)+.25*exp(-abs(u.x)*.45);
+      return c0+(c1*.3+c2*.33)*li*uC*fl*clamp(.42+bump*1.9+m*.25,0.,2.)+c3*uC*fl*.42*exp(-d*11.)*(.4+b)*exp(-q*2.6)+c3*uC*.55*exp(-q*26.)*exp(-u.x*u.x*3.)*(.5+e);}` },
+
+  { id: 'letters', name: 'Glowing Letters', tag: 'Words', colors: ['#040200', '#2a1a0c', '#9a7044', '#ffdcab'], glow: .55, text: 'JESUS', font: 'Arial Black',
+    tex: s => [paintWordTile(s)],
+    params: [['Letter size', .2, 1.2, .5], ['Row movement', 0, 1, 1]], steps: { 1: 1 },
+    frag: `float T(vec2 q,float l){return textureLod(uT,q,l).r;}
+      vec3 scene(vec2 u){
+        vec2 ts=vec2(textureSize(uT,0));float tw=ts.x/ts.y,y=u.y/uA+.5,j=floor(y),n=cells(2.);
+        float off=j*.37+(mod(j,2.)<.5?1.:-1.)*uP*(uB>.5?cyc(.3):0.);
+        vec2 q=vec2(u.x/uA/tw+off,y);
+        float lod=log2(max(1.,ts.y*PX/uA)),h=T(q,lod),s=0.,s2=0.;
+        for(float i=0.;i<16.;i++){float a=i*2.39996,r=sqrt((i+.5)/16.);vec2 d=vec2(cos(a)/tw,sin(a))*r;
+          vec2 w=q+d*.045,w2=q+d*.15;
+          s+=(floor(w.y)==j?T(w,lod+2.):0.);s2+=(floor(w2.y)==j?T(w2,lod+4.):0.);}
+        s/=16.;s2/=16.;
+        float L=pow(clamp(.4+1.05*gn(vec3(u*1.05,uP*n),n)+.4*gn(vec3(u*2.3+5.,uP*n),n),0.,1.),1.7)*1.5;
+        float rim=h*(1.-s)*2.1,halo=(1.-h)*s*1.1;
+        return c0+c1*(.35+L*.9)*(.45+s2)+(c2*(h*.28+halo*1.1+s2*.3)+c3*rim*1.15)*L*(.75+.5*L);}` },
+
+  { id: 'name', name: 'Hidden Name', tag: 'Words', colors: ['#030303', '#1c1c1e', '#9a9aa0', '#ffffff'], glow: .35, text: 'JESUS', words: NAMES, font: 'Arial Black',
+    tex: s => [paintRows({ ...s, font: 'Menlo, monospace' }), paintBigWord(s)],
+    params: [['Small text size', .4, 2, .72], ['Word strength', .2, 2, 1.1]],
+    frag: `vec3 scene(vec2 u){
+      float h=.062*uA,y=u.y/h,j=floor(y),n=cells(3.);vec3 r=h3(vec3(j,1,1));
+      float s=u.x/(h*64.)+r.x+(r.y>.5?1.:-1.)*uP*cyc(.25);
+      float t=textureLod(uT,vec2(s,(mod(j,8.)+y-j)/8.),log2(max(1.,64.*PX/h))).r;
+      vec2 q=u/vec2(3.4,1.7)+.5;float m=0.;
+      if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.)m=textureLod(uT2,vec2(q.x,(floor(q.y*1.7/h*2.)+.5)*h/3.4),2.).r;
+      float sh=.5+gn(vec3(u*vec2(2.,3.),uP*n),n)*1.1;
+      float b=.03+.09*sh*sh+m*uB*(.4+.85*sh);
+      return c0+t*(b<.3?mix(c1,c2,b/.3)*(.3+b):mix(c2,c3,min(1.,b-.3))*b*1.5)+c2*m*.11*uB;}` },
+
+  { id: 'arch', name: 'Names Archway', tag: 'Words', colors: ['#020202', '#39393c', '#a0a0a6', '#ffffff'], glow: .3, words: NAMES, font: 'Avenir Next',
+    tex: s => [paintRows(s)],
+    params: [['Door size', .1, .8, .34], ['Text size', .5, 2.2, 1]],
+    frag: `float tx(float s,float j,float v,float h){return textureLod(uT,vec2(s,(mod(j,8.)+v)/8.),log2(max(1.,64.*PX/h))).r;}
+      vec3 scene(vec2 u){
+        float fy=-.7,h=.062*uB,cy=.12,n=cells(2.),t,j,d,b;
+        if(u.y<fy){
+          float q=fy-u.y,z=.42/(q+.42);d=max(0.,abs(u.x)*z-uA);
+          float y=(1./z-1.)*z*9./uB*1.6;j=floor(y);vec3 r=h3(vec3(j,2,2));
+          t=tx(u.x*z/(h*80.)+r.x+(r.y>.5?1.:-1.)*uP*cyc(.25),j,1.-y+j,h*1.1);
+          b=.5*exp(-q*1.6);
+        }else{
+          vec2 p=u-vec2(0,cy);d=p.y>0.?length(p)-uA:abs(p.x)-uA;
+          if(d<0.)return c0+c1*.05*ss(-.3,0.,d);
+          float y=d/h;j=floor(y);float R=uA+(j+.5)*h,s=p.y>0.?atan(p.x,p.y)*R:sign(p.x)*(1.5707963*R-p.y);
+          vec3 r=h3(vec3(j,1,1));t=tx(s/(h*64.)+r.x+(r.y>.5?1.:-1.)*uP*cyc(.25),j,y-j,h);b=1.;
+        }
+        float a=.5+gn(vec3(u*vec2(1.6,1.6),uP*n),n)*1.1+.55*gn(vec3(u*7.,uP*n),n);
+        b*=(.12+a*a*.95)*(.4+.9*exp(-d*1.7));
+        return c0+t*mix(c2,c3,clamp(b,0.,1.))*b*1.25+c1*.05*b;}` },
+
+  { id: 'scripture', name: 'Scripture', tag: 'Words', colors: ['#040406', '#26262e', '#8a8a9c', '#ececff'], glow: .3, words: ISAIAH, font: 'Baskerville',
+    tex: s => [paintPage(s)],
+    params: [['Text size', .5, 2.5, 1.1], ['Worn ink', 0, 1, .55]],
+    frag: `vec3 scene(vec2 u){
+      float k=1./(3.4*uA),n=cells(2.);vec2 q=u*k+.5;float lod=log2(max(1.,2048.*k*PX));
+      vec2 a=q+vec2(-.05,-uP*cyc(.3));float t=textureLod(uT,a,lod).r;
+      vec2 b=u*k*1.75+vec2(.31,.2+uP*cyc(.3));float g=textureLod(uT,b,lod+1.2).r;
+      vec2 k1=fract(a);float w=vn2(k1*230.)*.6+vn2(k1*90.)*.4;
+      vec2 wq=vec2(gn(vec3(u*.9,uP*n),n),0.);
+      float L=pow(clamp(.5+1.*gn(vec3(u*vec2(.8,1.1)+wq,uP*n),n)+.4*gn(vec3(u*2.4+3.,uP*n),n),0.,1.),1.5);
+      t*=mix(1.,ss(.22,.62,w),uB);
+      return c0+c1*(.12+.35*L)*(.7+.6*fbm(u*3.,n,3))+mix(c2,c3,L*L)*t*(.09+1.15*L)+c2*g*.045*(1.-L);}` },
+];

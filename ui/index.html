@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Selah – Worship Visuals Designer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="ambient" width="48" height="27" aria-hidden="true"></canvas>
+<header data-tauri-drag-region>
+  <div class="brand"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M16 8h9a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-9a4 4 0 0 1-4-4v-6a4 4 0 0 1 4-4zM16 28h9a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4h-9a4 4 0 0 1-4-4V32a4 4 0 0 1 4-4zM39 28h9a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4h-9a4 4 0 0 1-4-4V32a4 4 0 0 1 4-4z"/><rect x="35" y="8" width="17" height="14" rx="4" fill="var(--accent)"/></svg><h1>Selah</h1></div>
+  <button id="addPicture"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="2.5"/><path d="m4 17 5-5 4 4 2-2 5 4"/><circle cx="15.5" cy="9.8" r="1.3"/></svg><span>Add picture</span></button>
+  <input id="file" type="file" accept="image/*" hidden>
+  <button id="save"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4.5L6 20z"/></svg><span>Save design</span></button>
+  <button id="full" title="F to start, Esc to leave"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span>Full screen</span></button>
+  <button id="export" class="primary">Export</button>
+</header>
+<nav aria-label="Visuals">
+  <div id="tags" role="group" aria-label="Filter visuals"></div>
+  <div id="gallery"></div>
+</nav>
+<main>
+  <div id="stage"><canvas id="view" role="img" aria-label="Live preview"></canvas></div>
+  <p id="msg" role="status"></p>
+  <div id="transport">
+    <button id="play" aria-label="Pause"></button>
+    <input id="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Position in loop">
+    <output id="time"></output>
+  </div>
+</main>
+<aside id="panel" aria-label="Design controls"></aside>
+<div id="ring" hidden></div>
+
+<dialog id="saveDialog"><form method="dialog">
+  <h2>Save design</h2>
+  <label>Name<input id="saveName" required maxlength="60" autocomplete="off"></label>
+  <menu><button type="button" data-close>Cancel</button><button class="primary" value="ok">Save</button></menu>
+</form></dialog>
+
+<dialog id="deleteDialog"><form method="dialog">
+  <h2>Delete design</h2>
+  <p id="deleteText"></p>
+  <menu><button value="">Cancel</button><button class="primary" value="ok">Delete</button></menu>
+</form></dialog>
+
+<dialog id="exportDialog"><form method="dialog">
+  <h2>Export</h2>
+  <p id="exportInfo"></p>
+  <div id="exportOptions">
+    <label>Frame rate<select id="fps"><option value="30">30 fps</option><option value="60">60 fps</option></select></label>
+    <label>Quality<select id="quality"><option value="0.2">High</option><option value="0.4">Maximum (larger file)</option></select></label>
+  </div>
+  <progress id="progress" max="1" value="0" hidden aria-label="Export progress"></progress>
+  <p id="exportMsg" role="status"></p>
+  <menu>
+    <button type="button" id="cancelExport">Close</button>
+    <button type="button" id="png">Still image (PNG)</button>
+    <button type="button" id="mp4" class="primary">Video loop (MP4)</button>
+  </menu>
+</form></dialog>
+
+<script src="scenes.js"></script>
+<script src="scenes-more.js"></script>
+<script src="picture.js"></script>
+<script src="render.js"></script>
+<script src="mp4.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

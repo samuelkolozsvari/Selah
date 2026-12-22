@@ -1,0 +1,8 @@
+/src-tauri/target
+/src-tauri/gen
+/Selah.app
+/.claude
+# Name and logo ideas that were not chosen stay on this computer.
+/brand/*
+!/brand/selah-*.svg
+.DS_Store

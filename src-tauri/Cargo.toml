@@ -1,0 +1,17 @@
+[package]
+name = "selah"
+version = "1.0.0"
+edition = "2021"
+description = "Worship visuals designer"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+rfd = "0.15"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>Loop check</title>
+<!-- Self-check: open after editing scenes.js. Each visual must have identical first and last loop frames and must move. -->
+<body style="font:15px system-ui;background:#111;color:#eee"><h1>Loop check</h1><ul id="out"></ul>
+<script src="scenes.js"></script><script src="scenes-more.js"></script><script src="picture.js"></script><script src="render.js"></script>
+<script>
+const R = createRenderer(), W = 320, H = 180;
+const frame = (d, p) => { R.render(d, p, W, H); const b = new Uint8Array(W * H * 4); R.gl.readPixels(0, 0, W, H, R.gl.RGBA, R.gl.UNSIGNED_BYTE, b); return b; };
+const diff = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length;
+let bad = 0;
+for (const s of SCENES) for (const [speed, dur] of [[1, 20], [.25, 5], [3, 60]]) {
+  const d = { scene: s.id, colors: s.colors, p: (s.params || []).map(p => p[3]), amount: 1, seed: 1, speed, dur, zoom: 1, bright: 1, glow: s.glow, vignette: 0, grain: 0, text: s.text || '', words: s.words || '', font: s.font || '', title: '', image: '', flow: 'down', style: 'code', moves: [] };
+  const first = frame(d, 0), seam = diff(first, frame(d, 1)), motion = diff(first, frame(d, .3));
+  if (seam > .02 || motion < .05) { bad++; out.append(Object.assign(document.createElement('li'), { textContent: `FAIL ${s.name}, speed ${speed}, ${dur} s: seam ${seam.toFixed(3)}, motion ${motion.toFixed(3)}` })); }
+}
+document.querySelector('h1').textContent = bad ? `${bad} problems` : `All ${SCENES.length} visuals loop perfectly`;
+</script>
