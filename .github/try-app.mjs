@@ -18,7 +18,14 @@ const run = async code => {
   if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? 'error in page');
   return result.result.value;
 };
-await wait(5000);
+// A busy machine can need more than a minute to load the page.
+let ready = false;
+for (let i = 0; i < 120 && !ready; i++) {
+  await wait(1000);
+  ready = await run(`return document.readyState === 'complete' && typeof native !== 'undefined'`).catch(() => false);
+}
+if (!ready) throw new Error('The page did not load.');
+await wait(2000);
 console.log('app:', await run(`return JSON.stringify([location.href, isSecureContext, !!native, SCENES.length, R.gl.getError()])`));
 writeFileSync('try-app.png', Buffer.from((await send('Page.captureScreenshot')).result.data, 'base64'));
 // Direct3D's shader compiler can crash on code that works on a Mac, so every visual is drawn once here.
