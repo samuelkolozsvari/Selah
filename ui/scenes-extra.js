@@ -7,25 +7,31 @@ float rock(vec2 p,vec2 l){
   return clamp(.36+s*2.1,0.,1.);
 }
 `;
-const HILLS = `
-vec3 blueSky(vec2 p,float n){
-  vec2 q=p*vec2(.62,.95)+4.,w=vec2(fbm(q,n,3),fbm(q+9.,n,3));q+=w*.42;
-  float d=fbm(q,n,7)*1.15,e=fbm(q+vec2(-.06,.13),n,6)*1.15,l=clamp(.8+(d-e)*1.3-d*.45,0.,1.);
-  return mix(mix(mix(c2,vec3(1),.42),mix(c2,c2*c2,.5),ss(-.7,.9,p.y)),mix(mix(c2,vec3(1),.55)*.8,vec3(1.04),l),ss(-.02,.34,d));
+const HILLS = FLOW + `
+vec3 blueSky(vec2 p){
+  vec2 q=p*vec2(.70,1.05)+4.,c=clouds(q,vec2(1.1,.06),6);
+  float d=c.x-.10,l=clamp(.72+c.y*.9-ss(.1,1.2,d)*.30,0.,1.);
+  return mix(mix(mix(c2,vec3(1),.42),mix(c2,c2*c2,.5),ss(-.7,.9,p.y)),mix(mix(c2,vec3(1),.5)*.78,vec3(1.04),l),ss(-.06,.24,d));
 }
-// Rolling meadow from far to near. Fine grass far away, longer blades in front.
+// Rolling meadow from far to near. Gusts run over the grass and cloud shadows follow them.
 vec3 meadow(vec2 u,vec3 col,float flowers){
-  float n=cells(1.2);vec3 air=mix(c2,vec3(1),.45);
+  vec3 air=mix(c2,vec3(1),.45);
   for(float j=0.;j<5.;j++){
     float x=u.x*(1.25-j*.13)+j*2.7+uSeed*1.9,h=.2-j*.27+.13*sin(x*1.15+j)+.07*sin(x*2.1+j*2.3);
-    float d=h-u.y;if(d<-PX)continue;
-    float sl=.15*cos(x*1.15+j)+.147*cos(x*2.1+j*2.3),k=120.-j*13.,lean=.5*wav(1.,x*.12)+2.*vn2(vec2(x*1.5,u.y*3.));
+    float d=h-u.y;if(d<-.03)continue;
+    float sl=.15*cos(x*1.15+j)+.147*cos(x*2.1+j*2.3),k=120.-j*13.;
+    vec2 g=vec2(x*1.1+d*.5,d*2.4+j*3.);
+    float w=gust(g,vec2(2.6,-.25),3),fine=gust(g*vec2(2.6,2.)+5.,vec2(6.2,-.5),2),shade=ss(-.30,.25,gust(vec2(x*.42+j*.35,d*.7+j*.3),vec2(1.1,0.),2)+.08);
+    float lean=(1.6*w+.5*fine)*(.6+.2*j)+2.*vn2(vec2(x*1.5,u.y*3.));
+    // Blades at the edge of a hill stand out against the one behind it.
+    float rim=(vn2(vec2(u.x*k*2.2+lean*.6,j))-.35)*(.0022+.0022*j)*ss(1.1,.25,PX*k);d+=rim;if(d<-PX)continue;
     float bl=vn2(vec2(u.x*k+lean,u.y*k*.26+j*9.))+.8*vn2(vec2(u.x*k*2.3-lean,u.y*k*.55))-.9,fd=ss(1.1,.25,PX*k);
-    float li=.40+.42*exp(-d*3.2)-sl*.95+.30*gn(vec3(u*vec2(.8,1.4)+j*3.,uP*n),n)+.05*(vn2(vec2(x*5.,d*16.))-.5);
-    vec3 c=mix(c1*.55,c3,clamp(li,0.,1.))*(.92+bl*fd*(.18+.06*j));
-    float K=26.-j*3.6;vec2 q=vec2(u.x,u.y*1.7)*K+j*5.,i=floor(q);vec3 r=h3(vec3(i,20.+j)),s=h3(vec3(i,30.+j));
-    float z=.10+.07*s.x,f=ss(z+PX*K,z-PX*K,length(q-i-.25-.5*r.xy))*step(1.-.22*flowers*vn2(vec2(x*3.,j+u.y*4.))*1.6,r.z)*ss(.0,.05,d);
-    c=mix(c,mix(vec3(1.,.97,.9),vec3(1.,.78,.25),step(.72,s.y))*(.45+.65*li),f*.9);
+    float li=.40+.40*exp(-max(d,0.)*3.2)-sl*.95+.05*(vn2(vec2(x*5.,d*16.))-.5)+.34*w+.13*fine;
+    vec3 c=mix(c1*.55,c3,clamp(li,0.,1.))*(.92+bl*fd*(.18+.06*j))*mix(.52,1.06,shade);
+    c+=c3*.10*ss(.25,.7,w+.35*fine)*shade;
+    float K=26.-j*3.6;vec2 q=vec2(u.x-.010*w,u.y*1.7)*K+j*5.,i=floor(q);vec3 r=h3(vec3(i,20.+j)),s=h3(vec3(i,30.+j));
+    float z=.10+.07*s.x,f=ss(z+PX*K,z-PX*K,length(q-i-.25-.5*r.xy-vec2(.10*w,0.)))*step(1.-.22*flowers*vn2(vec2(x*3.,j+u.y*4.))*1.6,r.z)*ss(.0,.05,d);
+    c=mix(c,mix(vec3(1.,.97,.9),vec3(1.,.78,.25),step(.72,s.y))*(.45+.65*li)*mix(.6,1.,shade),f*.9);
     col=mix(col,mix(c,air,.34*exp(-j*.75)),ss(-PX,PX,d));
   }
   return col;
@@ -223,21 +229,23 @@ SCENES.push(
         col=mix(col,mix(c2,c3*1.15,li),ss(PX,-PX,d))+c2*.35*exp(-max(d,0.)*9.);}
       return col;}` },
 
-  { id: 'patterns', name: 'Pattern Grid', tag: 'Shapes', colors: ['#030303', '#5a2a50', '#c4552c', '#dfe6e2'], glow: .2,
-    params: [['Columns', 2, 10, 5], ['Rows', 1, 7, 3], ['Gap', 0, .5, .14]],
-    frag: `vec3 scene(vec2 u){
-      vec2 N=floor(vec2(uA,uB)+.5),g=(u/vec2(EX,EY)*.5+.5)*N,i=floor(g),cs=vec2(EX,EY)/N,p=((g-i)*2.-1.)*cs/min(cs.x,cs.y);
-      vec3 r=h3(vec3(i,3)),s=h3(vec3(i,4));vec2 b=cs/min(cs.x,cs.y)-uC;float d=box(p,b),aa=PX/min(cs.x,cs.y)*1.5,n=cells(1.5);if(d>aa)return c0;
-      float t=floor(r.x*6.),v=0.,w=aa+.06,ph=uP*cyc(.5+.8*r.y);
-      if(t<1.)v=ss(w,0.,abs(fract(length(p)*4.5-ph)-.5));
-      else if(t<2.)v=ss(w,0.,abs(fract(p.y*5.+.25*sin(p.x*4.+TAU*ph))-.5));
-      else if(t<3.)v=ss(w,0.,abs(fract(p.x*4.+.5*gn(vec3(p*1.3+i,uP*n),n))-.5));
-      else if(t<4.)v=.25+.55*(.5+.5*sin(TAU*(ph+r.z)));
-      else if(t<5.)v=.75*ss(.3,.6,vn2(vec2(floor(p.y*16.)+i.y*9.,3.*sin(TAU*ph)+i.x*9.))-.35*abs(p.x));
-      else v=ss(w,0.,abs(fract((p.x+p.y)*3.+ph)-.5));
-      vec3 k=s.x<.3?c1:s.x<.55?c2:c3;
-      return c0+(k*v+k*.09)*ss(aa,-aa,d)*(.75+.35*wav(1.,s.z));}` },
-
+  { id: 'patterns', v: 2, name: 'Pattern Grid', tag: 'Shapes', colors: ['#050506', '#7a3f8c', '#e0703c', '#e8ecff'], glow: .25,
+    params: [['Columns', 2, 10, 5], ['Rows', 1, 6, 3], ['Gap', 0, .4, .12]],
+    frag: FLOW + `vec3 scene(vec2 u){
+      // A wall of small screens, each with a moving picture of its own.
+      vec2 N=vec2(uA,uB),cell=2.*vec2(EX,EY)/N,g=(u+vec2(EX,EY))/cell,i=floor(g);float side=min(cell.x,cell.y)*(1.-uC);
+      vec2 p=(g-i-.5)*cell/side*2.;float asp=1.;vec3 r=h3(vec3(i,19)),q=h3(vec3(i,20));float px=PX/side*2.;
+      if(max(abs(p.x),abs(p.y))>1.)return c0*.4;
+      float k=floor(r.x*8.),v=0.,d=length(p);vec3 a=mix(c1,c2,q.x),b=c3;
+      if(k<1.)v=ss(.12+px*3.,.10-px*3.,abs(fract(p.y*7.-uP*cyc(2.))-.5)-.16);
+      else if(k<2.){float x=d*5.-uP*cyc(3.);v=ss(px*5.,-px*5.,abs(fract(x)-.5)-.20);}
+      else if(k<3.){float x=p.x*(5.-1.6*p.y*p.y*wav(1.,r.y));v=ss(px*6.,-px*6.,abs(fract(x)-.5)-.10);}
+      else if(k<4.)return mix(a,b,ss(-1.1,1.4,p.y+.5*wav(1.,r.z)))*(.50+.2*wav(1.,q.y));
+      else if(k<5.){float y=floor(p.y*22.)/22.,s=gust(vec2(y*4.,r.y*9.),vec2(0.,1.2),2)*1.4;v=ss(px*3.,-px*3.,abs(p.x-s*.75)-.05-.35*abs(s)*step(.5,fract(p.y*11.)));}
+      else if(k<6.){vec2 h=p*3.5,j=floor(h);float o=.5+.5*wav(1.+floor(h3(vec3(j,21)).x*3.),h3(vec3(j,22)).y);v=ss(px*4.,-px*4.,length(fract(h)-.5)-.12-.26*o);}
+      else if(k<7.){float w=sin(p.x*4.+TAU*uP*cyc(2.))*.45*sin(p.x*1.7+1.);v=0.;for(float t=-3.;t<4.;t++)v+=ss(px*2.5,0.,abs(p.y-w-t*.11)-.012)*(1.-abs(t)*.14);}
+      else return mix(c0,a,.35+.35*ss(1.3,0.,d)*(.7+.3*wav(1.,r.y)));
+      float l=.70+.30*wav(2.,q.z);return mix(c0+a*.10,mix(a,b,q.y),v)*l*(1.-.18*ss(.6,1.4,d));}` },
   { id: 'rainbow', v: 2, name: 'Rainbow Edge', tag: 'Color', colors: ['#020203', '#5a3ae8', '#ff9a5c', '#ffffff'], glow: .35, vignette: 0,
     params: [['Border size', .03, .8, .1], ['Waves', 0, 2, .5], ['Rainbow', 0, 1, 1]],
     frag: `vec3 scene(vec2 u){
@@ -250,14 +258,14 @@ SCENES.push(
       return col+mix(k,c3,.65)*1.3*exp(-sq(d/w));}` },
   { id: 'hills', v: 2, name: 'Rolling Hills', tag: 'Nature', colors: ['#050a02', '#2f5218', '#4f9ae0', '#b9cf52'], glow: .1,
     params: [['Flowers', 0, 1, .5], ['Look up/down', -.6, .5, -.15]],
-    frag: HILLS + `vec3 scene(vec2 u){return meadow(vec2(u.x,u.y+uB),blueSky(u,cells(1.4)),uA);}` },
+    frag: HILLS + `vec3 scene(vec2 u){wind(.6);return meadow(vec2(u.x,u.y+uB),blueSky(u),uA);}` },
   { id: 'skywindow', v: 2, name: 'Heaven and Earth', tag: 'Nature', colors: ['#050a02', '#2f5218', '#3a8be0', '#b9cf52'], glow: .15,
     params: [['Window size', .3, 1.1, .72], ['Tilt', -45, 45, 10], ['Flowers', 0, 1, .4]],
     frag: HILLS + `vec3 scene(vec2 u){
       vec2 p=(u-vec2(0,.02*wav(1.,0.)))*rot(radians(uB)),b=vec2(1.3,.68)*uA/.72,q=u-vec2(.02,-.07);q=(q-vec2(0,.02*wav(1.,0.)))*rot(radians(uB));
       float a=length(p/b),d=a*(a-1.)/max(length(p/b/b),1e-3),A=length(q/b),sh=A*(A-1.)/max(length(q/b/b),1e-3);
-      vec3 g=meadow(vec2(u.x,u.y-1.3),c1,uC)*(1.-.6*ss(.22,-.05,sh));
-      vec3 s=blueSky(vec2(-p.x,p.y)*1.15,cells(1.4))*(1.-.28*ss(-.16,0.,d));
+      wind(.6);vec3 g=meadow(vec2(u.x,u.y-1.3),c1,uC)*(1.-.6*ss(.22,-.05,sh));
+      vec3 s=blueSky(p*1.15)*(1.-.28*ss(-.16,0.,d));
       return mix(g,s,ss(PX,-PX,d))+vec3(1)*.75*ss(.006+PX,.006-PX,abs(d));}` },
   { id: 'foil', v: 2, name: 'Dark Crystal', tag: 'Color', colors: ['#02050c', '#0d2a5c', '#4a86d8', '#eef5ff'], glow: .3,
     params: [['Crystal size', .4, 2.5, 1], ['Shine', .2, 2, 1], ['Movement', 0, 2, 1]],
@@ -276,26 +284,42 @@ SCENES.push(
         vec3 col=c0+c1*(.10+.85*d*d)*(.55+.75*sw)*(.7+.5*in_);
         col+=uB*(c2*.55*s*(.55+.6*in_)+c3*.75*s*s*ss(.55,1.,h.y)*in_);
         return col+uB*ed*mix(c2,c3,.4)*(.08+.55*d*sw);}` },
-  { id: 'water', name: 'Living Water', tag: 'Nature', colors: ['#02050f', '#1c3a66', '#8fa6c8', '#fff4ec'], glow: .35,
+  { id: 'water', v: 2, name: 'Living Water', tag: 'Nature', colors: ['#040a1e', '#1d4a80', '#7fb2d6', '#fff6ea'], glow: .4,
     params: [['Wave size', .4, 2.5, 1], ['Shine', .2, 2, 1], ['Roughness', 0, 1, .5]],
-    frag: `float hw(vec2 p,float n){vec2 w=vec2(gn(vec3(p*.7,uP*n),n),gn(vec3(p*.7+5.,uP*n),n));p+=w*.8;
-        return gn(vec3(p,uP*n),n)*.6+(1.-sqrt(sq(gn(vec3(p*2.1+w,uP*n),n))+.03)*2.)*.24+uC*(.12*gn(vec3(p*4.6,uP*n),n)+.07*gn(vec3(p*10.,uP*n),n));}
+    frag: FLOW + `float hw(vec2 p){return sea(p,.6,2.4,1.9,int(9.+13.*uC),.62);}
       vec3 scene(vec2 u){
-        float n=cells(1.8),e=.015;vec2 p=u*vec2(1.1,1.7)/uA;float h=hw(p,n);
-        vec2 g=vec2(hw(p+vec2(e,0),n)-h,hw(p+vec2(0,e),n)-h)/e;vec3 N=normalize(vec3(-g*.9,1.));
-        float r=.5+.5*dot(N,normalize(vec3(.4,.7,.35))),s=pow(max(dot(N,normalize(vec3(-.35,.55,.75))),0.),26.),t=pow(max(dot(N,normalize(vec3(.6,.35,.7))),0.),60.);
-        return pal(clamp(r*.62-.08+h*.35,0.,1.))*(.6+.5*r)+(c3*s*.55+c3*t*1.1)*uB;}` },
-
-  { id: 'falls', name: 'Rushing Water', tag: 'Nature', colors: ['#010506', '#1c5660', '#8fd0d4', '#ffffff'], glow: .25,
+        // Seen from above: the bottom bends through the waves, sun nets move on it, crests glitter.
+        float e=.008;vec2 p=u*vec2(1.25,1.55)/uA;p+=.18*vec2(n2(p*.8,3.),n2(p*.8,5.));float h=hw(p);vec2 g=vec2(hw(p+vec2(e,0))-h,hw(p+vec2(0,e))-h)/e;
+        vec3 N=normalize(vec3(-g*.62,1.));vec2 b=p-g*.30;
+        float bed=.5+.75*f2(b*1.1+3.,4.,5),net=0.;
+        for(float i=0.;i<2.;i++){float c=sea(b*(1.7+i*.9)+i*5.+.25*vec2(h),2.+i*2.,3.1,2.4,10,.55);net+=pow(clamp(1.-abs(c-.37)*4.2,0.,1.),7.)*(.75-.25*i);}
+        float up=.5+.5*dot(N,normalize(vec3(-.45,.75,.5))),F=pow(1.-N.z,1.3);
+        vec3 col=mix(c0,c1,clamp(bed*.9+.25*h,0.,1.))+c2*net*.42*(.4+bed);
+        col=mix(col,mix(c1,c2,up),clamp(F*2.6+.10,0.,.85));
+        float s=pow(max(dot(N,normalize(vec3(-.30,.42,.86))),0.),150.),t=pow(max(dot(N,normalize(vec3(.38,.30,.87))),0.),260.);
+        return col*(.72+.55*up)+c3*(s*1.5+t*2.2+.10*pow(up,6.))*uB;}` },
+  { id: 'falls', v: 2, name: 'Rushing Water', tag: 'Nature', colors: ['#02090c', '#155260', '#86c9d2', '#ffffff'], glow: .25,
     params: [['Water width', .3, 1.6, 1], ['Mist', 0, 2, 1], ['Streaks', .4, 2.5, 1]],
-    frag: `vec3 scene(vec2 u){
-      float m=cells(11.),n=cells(1.8);vec2 p=u;p.x+=.05*gn(vec3(u*1.4,uP*n),n);
-      float v=0.,a=.5,k=3.*uC;for(int i=0;i<5;i++){v+=a*gn(vec3(p.x*k+float(i)*3.7,float(i),u.y*(.55+.22*float(i))*1.6+uP*m),m);k*=1.95;a*=.72;}
-      float w=.55*uA*EX+.18*gn(vec3(u.y*1.3,4.,uP*n),n),e=ss(w+.55,w-.25,abs(u.x)+.35*v);
-      float mi=.5+fbm(u*1.1+vec2(0.,2.),n,5),b=clamp(.42+v*1.05,0.,1.)*e;
-      b+=uB*.3*mi*e*(.4+.6*ss(.6,-1.,u.y));
-      return c0+pal(clamp(b,0.,1.))*(.25+.9*b);}` },
-
+    frag: FLOW + `// Noise that repeats after m rows, so falling water can run through it.
+      float ny(vec2 x,int m,float k){vec2 i=floor(x),f=x-i,u=f*f*(3.-2.*f);int y=int(i.y);float a=float((y%m+m)%m),b=float(((y+1)%m+m)%m);
+        return mix(mix(h3(vec3(i.x,a,k)).x,h3(vec3(i.x+1.,a,k)).x,u.x),mix(h3(vec3(i.x,b,k)).x,h3(vec3(i.x+1.,b,k)).x,u.x),u.y)*2.-1.;}
+      vec3 scene(vec2 u){
+        wind(.7);float T=sqrt(max(1.32-u.y,.02)),run=uP*cyc(1.1); // falling water gets faster on its way down
+        float W=.62*uA*EX*(1.+.10*(1.-u.y)),side=.10*f2(vec2(u.y*1.6,3.),5.,3),x=u.x+side*.5;
+        float v=0.,a=.5,k=4.2*uC,s=0.;
+        for(int i=0;i<6;i++){float q=1.+float(i)*.5;int m=int(16.*q);v+=a*ny(vec2(x*k*(1.-.10*T)+float(i)*13.7+.25*n2(vec2(x*3.,T*2.),9.),T*q*2.-run*float(m)),m,float(i));s+=a;k*=1.85;a*=.74;}
+        v=v/s;float strand=.5+.5*n2(vec2(x*2.6*uC,1.5),12.),edge=ss(W+.22,W-.30,abs(x)+.10*v+.10*(strand-.5));
+        float b=clamp(.50+.85*v+.42*(strand-.5),0.,1.)*edge;
+        vec3 rock=c0+c1*.10*(.5+.5*f2(u*vec2(2.2,1.3)+4.,8.,6))*ss(1.6,.2,abs(u.x));
+        vec3 col=mix(rock,pal(clamp(.08+.80*b,0.,1.))*(.30+.62*b),edge*ss(.02,.35,b+.12));
+        // Spray at the bottom rises and drifts apart.
+        float m=.5+.95*gust(vec2(u.x*1.1,u.y*1.4),vec2(.22*sign(u.x)*ss(0.,.5,abs(u.x)),.75),5),low=exp(-max(u.y+EY*.98,0.)*2.3);
+        float mist=clamp(m*low*1.35*ss(W+1.1,W*.3,abs(u.x))+.10*m*edge,0.,1.)*uB;
+        return mix(col,mix(c2,c3,.45)*.92,min(mist*.85,.92));}`,
+    count: 260, part: `void part(float id,vec2 c){
+        // Drops that jump out of the spray and fall back.
+        vec3 r=R(id,1.),q=R(id,2.),s=R(id,3.);float l=fract(r.y+uP*cyc(3.+4.*q.x)),x=(r.x*2.-1.)*.62*uA*EX,h=.12+.42*q.y*q.y;
+        vec2 p=vec2(x+(s.x-.5)*.5*l,-EY*.98+h*4.*l*(1.-l));col=c3*.55*uB*ss(0.,.12,l)*ss(1.,.7,l);shp=vec3(0,.7,0);quad(p,vec2(1,0),vec2(mix(.0022,.0065,s.y*s.y)),c);}` },
   { id: 'fragrance', name: 'Rising Light', tag: 'Color', colors: ['#5a1c08', '#c2562a', '#e8925c', '#e6f4ff'], glow: .15,
     params: [['Source left/right', -1.4, 1.4, 0], ['Rays', .3, 3, 1], ['Soft blur', 0, 1, .5]],
     frag: `vec3 scene(vec2 u){
@@ -476,22 +500,54 @@ SCENES.push(
         a*=1.-uC*(.16+.40*sd)*exp(-up*17.)-uC*.16*exp(-up*70.);a*=1.+.10*exp(-lo*30.)*(1.-sd);
         b*=1.-uC*(.16+.40*sd)-uC*.16;
         return mix(b,a,ss(0.,aa,lo+aa*.5));}` },
-  { id: 'flowers', name: 'Flowers', tag: 'Nature', colors: ['#040608', '#1f5a2c', '#e23a1c', '#fff2ea'], glow: .2,
+  { id: 'flowers', v: 2, name: 'Flowers', tag: 'Nature', colors: ['#0a1408', '#3f6b2a', '#e8401f', '#fff3e4'], glow: .22,
     params: [['Flower size', .5, 1.8, 1], ['Blur', 0, 2, .8], ['Wind', 0, 2, 1]],
-    frag: `vec3 scene(vec2 u){
-      float n=cells(1.4);vec3 col=c0+c1*.12*ss(.6,-1.,u.y)*(.7+gn(vec3(u,uP*n),n));
-      for(float i=0.;i<22.;i++){
-        vec3 r=h3(vec3(i,5,3)),q=h3(vec3(i,6,3)),s=h3(vec3(i,7,3));float z=i/22.,R=mix(.09,.24,z*z+.25*r.z)*uA,bl=(.012+.11*uB*sq(abs(z-.62)*1.7))+PX;
-        float sw=uC*(.05*wav(1.,q.x)+.02*wav(2.,q.y));vec2 o=vec2((r.x*2.-1.)*EX*.95+sw,mix(.35,-.75,z)+.5*(r.y-.5)),p=u-o;
-        float y=clamp((u.y+1.1)/(o.y+1.1),0.,1.),cx=o.x-sw*(1.-y*y)-.16*(q.z-.5)*(1.-y)*(1.-y);
-        if(u.y<o.y)col=mix(col,c1*(.35+.6*z),ss(.007+bl,.007-bl*.6,abs(u.x-cx))*.9*ss(.0,.35,1.02-y+.35)*(1.-ss(.02,.12,bl)*.6));
-        p.y/=.62+.3*s.x;float a=atan(p.y,p.x)+q.x*6.+.1*wav(1.,s.y),d=length(p),k=5.+floor(s.z*3.),pt=abs(cos(a*k*.5)),e=d-R*(.62+.38*sqrt(pt));
-        if(e>bl*2.)continue;
-        vec3 c=q.y<.55?c2:q.y<.85?c3:mix(c2,vec3(1.,.72,.2),.75);float sh=(.45+.6*d/R)*(.72+.3*pt)*(.8+.35*vn2(vec2(a*9.,d/R*2.+i)));
-        c=mix(c*sh,vec3(.06,.05,.02)+vec3(.85,.6,.15)*vn2(p*90.),ss(R*.24+bl,R*.2-bl,d));
-        col=mix(col,c*(.4+.75*z),ss(bl,-bl,e));}
-      return col;}` },
-
+    frag: FLOW + `// A wide petal along +y, length 1. Returns distance; w = width.
+      float petal(vec2 p,float w){float y=clamp(p.y,0.,1.),h=w*sqrt(max(y*(1.-y*y*.96),0.))*1.35;return max(abs(p.x)-h,max(-p.y,p.y-1.))*.8;}
+      vec3 scene(vec2 u){
+        wind(.6);float y=(u.y+EY)/(2.*EY);
+        // Meadow far out of focus.
+        vec3 col=mix(c1*.62,c0+c1*.16,ss(.0,1.,y+.14*n2(u*1.3,2.)))+mix(c1,c3,.45)*.42*exp(-length(u-vec2(-.55*EX,.95))*1.25);
+        for(float i=0.;i<16.;i++){vec3 r=h3(vec3(i,1,33)),q=h3(vec3(i,2,33));float R=.07+.13*r.z;vec2 o=vec2((r.x*2.-1.)*EX+uC*.03*wav(1.,r.x),mix(-.9,.75,q.x)*EY+.01*wav(1.,q.y));float d=length(u-o);
+          col+=mix(c1,q.z>.72?c2:mix(c1,c3,.5),.7)*.13*ss(R,R*.86,d)*(.65+.35*ss(R*.5,R,d));}
+        for(float j=0.;j<3.;j++){ // grass, sharper towards the viewer
+          float K=9.-j*2.2,b0=.16-.055*j;for(float o=-1.;o<2.;o++){
+            float x=u.x*K+j*3.3,i=floor(x)+o;vec3 r=h3(vec3(i,j,41)),q=h3(vec3(i,j,42));float H=(-.55-.16*j+.55*r.y)*EY,t=clamp((u.y+1.05*EY)/(H+1.05*EY),0.,1.),X=i/K-j*3.3/K+r.x/K;
+            float dx=u.x-X-t*t*(.22*(r.z-.5)+uC*(.07*wav(1.,-X*.16)+.02*wav(2.,q.x-X*.3))),w=.020*(1.-t*t)*(.6+.8*q.y),bb=.006+b0*.25*uB;
+            col=mix(col,mix(c1*.45,mix(c1,c3,.28),t*.8+.2*q.z)*(.45+.25*j),ss(w+bb,w-bb,abs(dx))*step(u.y,H)*ss(1.,.8,t)*min(1.,.03/bb*.4+.35));}}
+        float N=27.;
+        for(float i=0.;i<N;i++){
+          float z=(i+.5)/N;vec3 r=h3(vec3(i,5,3)),q=h3(vec3(i,6,3)),s=h3(vec3(i,7,3));bool daisy=q.y<.45;
+          float R=mix(.10,.25,z*z)*(.8+.4*r.z)*uA*(daisy?.85:1.),f=abs(z-.60)*1.9,bl=.004+.085*uB*f*f+PX;
+          float X=(fract(i*.618034+r.x*.25)*2.-1.)*EX*1.02;
+          // A gust runs over the field from left to right, so neighbours bend one after another.
+          float sw=uC*(.075*wav(1.,-X*.16+.1*q.x)+.026*wav(2.,-X*.3+q.x)+.008*wav(6.,q.z)),Y=mix(.42,-.62,pow(z,.8))*EY+.34*(r.y-.5);
+          vec2 o=vec2(X+sw*(1.+Y*.4),Y-abs(sw)*.12);
+          float t=clamp((u.y+1.12*EY)/(o.y+1.12*EY),0.,1.),sx=mix(X-.10*(q.z-.5),o.x,t*t*(3.-2.*t))+.05*(s.x-.5)*sin(t*3.14),wd=.0055+.0035*z;
+          if(u.y<o.y){float m=ss(wd+bl,wd-bl,abs(u.x-sx))*min(1.,wd*2.2/(wd+bl));col=mix(col,mix(c1*.55,mix(c1,c3,.35),ss(wd,-wd,u.x-sx))*(.35+.6*z),m);}
+          vec2 p=u-o;if(length(p)>R*1.35+bl*2.)continue;
+          p=p*rot(sw*1.6+(s.x-.5)*.6);p.y/=.66+.30*s.y;p/=R;float b=bl/R,dl=.55+.6*z;vec3 base=daisy?c3:mix(c2,c2*vec3(1.05,.55,.5),s.z*.7);
+          if(daisy){
+            for(float k=0.;k<2.;k++){float n=11.+floor(s.z*4.),an=atan(p.x,p.y)+k*3.1416/n+q.x,c=floor(an/TAU*n+.5)/n*TAU,j=h3(vec3(c*9.,i,8)).x;vec2 v=p*rot(k*3.1416/n+q.x-c);
+              float L=.93+.12*j-k*.07,d=petal(v/L,.20)*L,sh=(.60+.42*ss(.15,.9,length(p)))*(.93+.07*sin(v.x*70.))*(.86+.16*j)*(k<.5?.72:1.);
+              col=mix(col,base*sh*dl,ss(b,-b,d));}
+            float d=length(p),k=vn2(p*34.+i);col=mix(col,mix(vec3(.55,.24,.02),vec3(1.,.70,.10),k*.6+.4*ss(.25,-.15,p.y*-1.+p.x*.4))*dl*(1.-.45*ss(.10,.25,d)),ss(.235+b,.235-b,d));
+          }else{
+            float n=5.+floor(s.x*1.99);
+            for(float k=0.;k<n;k++){float c=(k*2.<n?k*2.:k*2.-n+(mod(n,2.)<.5?1.:0.))/n*TAU+q.x*6.+.05*wav(1.,s.y+k*.1),j=h3(vec3(k,i,9)).x;vec2 v=p*rot(c);
+              v.x+=.03*sin(v.y*7.+j*9.);float L=.90+.16*j,d=petal(v/L,.50+.06*j)*L+.012*sin(v.x*26.+j*20.)*ss(.5,1.,v.y),rr=clamp(v.y/L,0.,1.);
+              float fold=.80+.20*cos(v.x*5.+j*3.)-.10*abs(sin(v.x*24./(.35+rr)+j*9.))*rr,sh=mix(.38,1.12,ss(.05,.95,rr))*fold*(.80+.28*j);
+              vec3 pc=base*sh+c3*.10*ss(.65,1.,rr);
+              col=mix(col,col*.55,ss(b+.10,-b,d)*.6);col=mix(col,pc*dl,ss(b,-b,d));}
+            float d=length(p),an=atan(p.y,p.x),st=ss(.22,.30,vn2(vec2(an*9.,d*26.+i)));
+            col=mix(col,vec3(.035,.02,.03)+vec3(.45,.33,.16)*(1.-st)*ss(.13,.22,d),ss(.27+b,.20-b,d+.03*sin(an*17.)));
+            col=mix(col,mix(c1,vec3(.55,.6,.25),.4)*(.4+.5*ss(.1,-.1,p.x-p.y)),ss(.105+b,.105-b,d));
+          }}
+        return col;}`,
+    count: 46, part: `void part(float id,vec2 c){
+        // Pollen in the sunlight.
+        vec3 r=R(id,1.),q=R(id,2.);float l=fract(r.y+uP*cyc(.3+.5*q.x));vec2 p=vec2(mix(-1.1,1.1,l)*EX,(r.x*2.-1.)*EY+.10*wav(1.,q.y)+.04*wav(2.,q.z));
+        col=mix(c3,vec3(1.,.8,.4),.5)*.40*ss(0.,.15,l)*ss(1.,.85,l)*(.6+.4*wav(3.,q.z));shp=vec3(0,.8,0);quad(p,vec2(1,0),vec2(mix(.003,.011,r.z*r.z)),c);}` },
   { id: 'colorrain', name: 'Color Rain', tag: 'Particles', colors: ['#020108', '#2a3cff', '#1fd08a', '#ffd9f0'], glow: .5, count: 1300,
     params: [['Drop length', .3, 3, 1], ['Drop width', .4, 3, 1], ['Many colors', 0, 1, .7]],
     frag: `vec3 scene(vec2 u){float n=cells(1.6),v=.5+gn(vec3(u.x*1.8,u.y*.35,uP*n),n);return c0+mix(c1,c2,ss(.2,.8,v))*.045*v*v;}`,

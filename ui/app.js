@@ -10,7 +10,7 @@ const SHARED = { dur: 20, format: 'hd', title: '', titleSize: .12, titleY: .5, t
 const defaults = sc => ({
   scene: sc.id, v: sc.v ?? 1, colors: [...sc.colors], p: (sc.params || []).map(p => p[3]), amount: sc.amount ?? 1, seed: 1,
   speed: 1, zoom: 1, bright: 1, glow: sc.glow, vignette: sc.vignette ?? .35, grain: .12,
-  text: sc.text || '', words: sc.words || '', font: sc.font || '', image: '', flow: 'auto', style: 'code', moves: [], ...SHARED,
+  text: sc.text || '', words: sc.words || '', font: sc.font || '', image: '', flow: 'auto', style: 'code', moves: [], mods: {}, ...SHARED,
 });
 // Speed plays the same loop faster or slower. (Fitting more movement into a fixed length needs whole cycles, which made the slider jump.)
 const loopLength = d => d.dur / d.speed;
@@ -20,10 +20,11 @@ function restore(raw) {
   const d = defaults(sc);
   // A visual that was redrawn since then starts with its new colors and shape.
   if ((raw.v ?? 1) !== d.v) raw = { ...raw, v: d.v, colors: 0, p: 0, glow: d.glow, vignette: d.vignette };
-  for (const k in d) if (typeof raw[k] === typeof d[k] && !Array.isArray(d[k]) && (typeof d[k] !== 'number' || isFinite(raw[k]))) d[k] = raw[k];
+  for (const k in d) if (typeof raw[k] === typeof d[k] && typeof d[k] !== 'object' && (typeof d[k] !== 'number' || isFinite(raw[k]))) d[k] = raw[k];
   if (Array.isArray(raw.p)) d.p = d.p.map((v, i) => isFinite(raw.p[i]) && raw.p[i] !== null ? +raw.p[i] : v);
   if (Array.isArray(raw.colors)) d.colors = d.colors.map((c, i) => /^#[0-9a-f]{6}$/i.test(raw.colors[i]) ? raw.colors[i] : c);
   if (Array.isArray(raw.moves)) d.moves = raw.moves.filter(m => Array.isArray(m) && m.length === 5 && m.every(Number.isFinite)).slice(0, 8);
+  d.mods = cleanMods(raw.mods);
   if (!FORMATS[d.format]) d.format = 'hd';
   d.dur = Math.min(60, Math.max(5, d.dur)); d.speed = Math.min(3, Math.max(.25, d.speed));
   return d;
@@ -114,10 +115,10 @@ function select(label, key, options, onset = () => {}) {
   s.onchange = () => { design[key] = typeof design[key] === 'number' ? +s.value : s.value; onset(); changed(); };
   return el('label', {}, label, s);
 }
-function segment(label, key, options, onset = () => {}) {
+function segment(label, key, options, onset = () => {}, from = design) {
   const box = el('div', { className: 'segment', role: 'group', ariaLabel: label }, ...options.map(([v, t]) => {
-    const b = el('button', { onclick: () => { design[key] = v; for (const x of box.children) x.ariaPressed = x === b; onset(); changed(); } }, t);
-    b.ariaPressed = design[key] === v; return b;
+    const b = el('button', { onclick: () => { from[key] = v; for (const x of box.children) x.ariaPressed = x === b; onset(); changed(); } }, t);
+    b.ariaPressed = from[key] === v; return b;
   }));
   return el('div', {}, label, box);
 }
@@ -126,6 +127,18 @@ const icon = (d, title, onclick) => {
   b.innerHTML = `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`; return b;
 };
 const closed = new Set(['Title on top']);
+function modifierSection() {
+  const on = design.mods, put = (id, v) => { if (v) on[id] = v; else delete on[id]; drawPanel(); changed(); };
+  return section('Modifiers',
+    el('div', { className: 'chips' }, ...MODS.map(([id, name, params]) => {
+      const b = el('button', { onclick: () => put(id, !on[id] && modStart(params)) }, name); b.ariaPressed = !!on[id]; return b;
+    })),
+    ...MODS.filter(([id]) => on[id]).map(([id, name, params]) => {
+      const off = el('button', { title: 'Remove', onclick: () => put(id) }, '×'); off.ariaLabel = `Remove ${name}`;
+      return el('div', { className: 'mod' }, el('h3', {}, name, off), ...params.map(([label, min, max, def, step], i) => Array.isArray(min)
+        ? segment(label, i, min, undefined, on[id]) : slider(label, min, max, def, () => on[id][i], v => on[id][i] = v, step)));
+    }));
+}
 function section(name, ...kids) {
   const d = el('details', { open: !closed.has(name) }, el('summary', {}, name), el('div', { className: 'body' }, ...kids));
   d.ontoggle = () => d.open ? closed.delete(name) : closed.add(name);
@@ -165,7 +178,7 @@ function drawPanel() {
     section('Colors', el('div', { className: 'looks' }, ...looks), el('div', { className: 'colors' }, ...colors)),
     ...(sc.text || sc.words ? [section('Words',
       ...(sc.text ? [field(sc.id === 'halo' ? 'Text around the circle' : 'Main word', 'text', sc.id === 'halo' ? 2 : 1)] : []),
-      ...(sc.words ? [field(sc.id === 'scripture' ? 'Scripture text' : 'Names (separate with commas)', 'words', 5)] : []),
+      ...(sc.words ? [field(sc.wordsLabel ?? (sc.id === 'scripture' ? 'Scripture text' : 'Names (separate with commas)'), 'words', 5)] : []),
       fontSelect('font'))] : []),
     section(isPicture ? 'Movement' : 'Shape',
       ...(isPicture ? [select('Direction', 'flow', [['auto', 'Automatic (follows the picture)'], ['still', 'None'], ['down', 'Down'], ['up', 'Up'], ['left', 'Left'], ['right', 'Right'], ['outward', 'Outward from the middle']])] : []),
@@ -173,6 +186,7 @@ function drawPanel() {
         sc.steps?.[i] || (/^(Flutes|Columns|Rows|Bars|Big lights|Angle|Tubes|Frames|Steps|Lines|Ribs|Shards|Dash count|Line count|Tilt|Direction)$/.test(label) ? 1 : undefined))),
       ...(sc.count ? [slider(isPicture ? 'Floating lights' : 'Amount', isPicture ? 0 : .1, 3, base.amount, () => design.amount, v => design.amount = v)] : [])),
     section('Look', ...LOOK.map(([k, label, min, max]) => slider(label, min, max, base[k], () => design[k], v => design[k] = v, k === 'speed' ? .05 : undefined))),
+    modifierSection(),
     section('Title on top',
       field('Text (leave empty for none)', 'title', 2), fontSelect('titleFont'),
       slider('Size', .03, .5, .12, () => design.titleSize, v => design.titleSize = v),

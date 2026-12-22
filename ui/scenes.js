@@ -67,6 +67,57 @@ float crossSd(vec2 p,float s,float w){
 }
 `;
 
+// Natural motion. Things travel instead of changing in place.
+const FLOW = `
+float n2(vec2 x,float k){
+  vec2 i=floor(x),f=x-i,u=f*f*f*(f*(f*6.-15.)+10.);
+  float a=dot(h3(vec3(i,k)).xy*2.-1.,f),b=dot(h3(vec3(i+vec2(1,0),k)).xy*2.-1.,f-vec2(1,0));
+  float c=dot(h3(vec3(i+vec2(0,1),k)).xy*2.-1.,f-vec2(0,1)),d=dot(h3(vec3(i+1.,k)).xy*2.-1.,f-1.);
+  return 1.5*mix(mix(a,b,u.x),mix(c,d,u.x),u.y);
+}
+float f2(vec2 p,float k,int o){float a=.5,s=0.;for(int i=0;i<o;i++){s+=a*n2(p,k);p=mat2(1.6,1.2,-1.2,1.6)*p+19.7;a*=.5;}return s;}
+// Wind for a loop: two copies travel on, and each one starts again only while it is invisible.
+// tw = way of copy 1, way of copy 2 (-.5 to .5), strength of copy 1; tk = their seeds.
+vec3 tw;vec2 tk;
+void wind(float rate){
+  float c=cyc(rate),a=uP*c;int m=int(c);
+  tw=vec3(fract(a)-.5,fract(a+.5)-.5,0.);tw.z=ss(0.,1.,1.-abs(2.*tw.x));
+  tk=vec2(float(int(floor(a))%m),float(int(floor(a+.5))%m)+20.);
+}
+float both(float a,float b){float w=tw.z,v=1.-w;return (a*w+b*v)/sqrt(w*w+v*v);}
+float gust(vec2 p,vec2 v,int o){return both(f2(p-v*tw.x,tk.x,o),f2(p-v*tw.y,tk.y,o));}
+// Puffy cloud: round lumps on a soft base; t lets the small parts roll while the cloud travels.
+float puff(vec2 p,float k,float t,int o){
+  float s=n2(p*.62,k)*.95+.30*n2(p*1.3+5.,k),a=.46;p+=.16*vec2(n2(p*1.7+3.,k),n2(p*1.7+8.,k));
+  for(int i=0;i<o;i++){s+=a*(abs(n2(p*1.25,k))*1.9-.40);p=mat2(1.6,1.2,-1.2,1.6)*p+vec2(7.3,2.9)+t*.5;a*=.50;}
+  return s;
+}
+// Returns thickness and light (from the upper left).
+vec2 clouds(vec2 p,vec2 v,int o){
+  vec2 a=p-v*tw.x,b=p-v*tw.y,l=vec2(-.10,.17);
+  float d=both(puff(a,tk.x,tw.x,o),puff(b,tk.y,tw.y,o)),e=both(puff(a+l,tk.x,tw.x,o-2),puff(b+l,tk.y,tw.y,o-2));
+  return vec2(d,d-e);
+}
+// Water: many waves that run on, long ones faster. Whole turns per loop, so it repeats exactly.
+float sea(vec2 p,float dir,float spread,float k,int n,float rate){
+  float s=0.,a=1.,W=0.,k0=k;
+  for(int i=0;i<n;i++){
+    vec3 r=fract((float(i)+1.)*vec3(.6180,.7549,.5698)+uSeed*vec3(.137,.731,.317));float t=dir+spread*(r.x*2.-1.);vec2 d=vec2(cos(t),sin(t));
+    float x=dot(d,p)*k+TAU*(r.y-uP*cyc(rate*sqrt(k)*(.85+.3*r.z))),e=exp(sin(x)-1.);
+    p-=d*e*cos(x)*a*.32/k0;s+=e*a;W+=a;a*=.81;k*=1.19;
+  }
+  return s/W;
+}
+`;
+
+// Noise that repeats after m rows, so light can run along y without a seam.
+const RUN = `
+float run(vec2 x,int m,float k){
+  vec2 i=floor(x),f=x-i,u=f*f*(3.-2.*f);int y=int(i.y);float a=float((y%m+m)%m),b=float(((y+1)%m+m)%m);
+  return mix(mix(h3(vec3(i.x,a,k)).x,h3(vec3(i.x+1.,a,k)).x,u.x),mix(h3(vec3(i.x,b,k)).x,h3(vec3(i.x+1.,b,k)).x,u.x),u.y);
+}
+`;
+
 const PART_VERT = `
 out vec2 vq; flat out vec3 vc; flat out vec3 vS;
 vec2 pos; vec3 col=vec3(1); vec3 shp=vec3(0,.2,0); vec2 loc;
@@ -320,23 +371,17 @@ const SCENES = [
       col=mix(c2,c3,.12+.5*s.x)*mix(.3,1.25,s.y*s.y)*fl;shp=vec3(fr?4.:0.,fr?.55:.3,0);
       quad(p,vec2(1,0),fr?vec2(z*.85,z*1.55*fl):vec2(z*.9),c);}` },
 
-  { id: 'trails', name: 'Light Trails', tag: 'Light', colors: ['#010108', '#1a1a7c', '#6a72ff', '#fff0e6'], glow: .6,
-    params: [['Pinch', .15, .9, .34], ['Fine lines', 0, 2, 1]],
-    frag: `vec3 scene(vec2 u){
-      float w=sqrt(uA*uA+u.x*u.x*.5),c=u.y/w,m=ss(1.12,.86,abs(c));vec3 col=c0+c1*.14*m*(.3+u.x*u.x*.4);
-      float f=5.;
-      for(float i=0.;i<5.;i++){
-        float y=c*f+i*3.7,j=floor(y),e=y-j-.5;vec3 r=h3(vec3(j,i,5)),q=h3(vec3(j,i,6));
-        float n=cells(1.6+1.6*r.x),fl=.36+gn(vec3(j*3.3,i*9.1,u.x*.55*(r.y>.5?1.:-1.)+uP*n),n)*1.25;
-        float wd=mix(.1,.24,r.z),aa=max(wd,PX/w*f*.8),ln=exp(-e*e/(aa*aa))*wd/aa;
-        float s=pow(clamp(fl,0.,1.),2.4)*pow(q.x,1.8)*(i<2.?.8:uB)*(1.7-i*.18);
-        col+=ln*s*m*(mix(c1*1.6,c2,q.y)+c3*pow(q.z,3.)*1.6)*(.55+.45*abs(c));
-        f*=2.1;
-      }
-      float n=cells(2.);
-      for(float s=-1.;s<2.;s+=2.){float e=(c-s*.93)/.055,fl=.42+gn(vec3(s*8.,3.,u.x*.7+uP*n*s),n);col+=exp(-e*e)*fl*fl*(c2*1.6+c3*1.3*fl);}
-      return col;}` },
-
+  { id: 'trails', v: 2, name: 'Light Trails', tag: 'Light', colors: ['#02020a', '#2a2fae', '#7f86ff', '#fff3e6'], glow: .5,
+    params: [['Opening', .05, .8, .26], ['Lines', .3, 2.5, 1], ['Brightness', .2, 2, 1]],
+    frag: RUN + `vec3 scene(vec2 u){
+      // Light runs along curves that are narrow in the middle and open to both sides.
+      float w=sqrt(uA*uA+.36*u.x*u.x),v=u.y/w,s=sign(u.x),x=asinh(u.x*1.4),a=0.,b=0.,h=0.,e=ss(1.28,.98,abs(v));
+      for(int i=0;i<4;i++){float k=(5.+float(i)*9.)*uB;int m=5+i*3;
+        float n=run(vec2(v*k+float(i)*31.+20.,x*(.55+.25*float(i))-uP*cyc(.5+.35*float(i))*float(m)),m,float(i));n=ss(.52,.98,n);a+=n*n*(1.-.17*float(i));
+        float g=run(vec2(v*k*1.7+float(i)*11.+60.,x*.5+uP*cyc(.6)*float(m)),m,20.+float(i));b+=ss(.6,1.,g);}
+      float edge=exp(-sq((abs(v)-1.)*5.5)),mid=exp(-v*v*60.);h=(.24+.62*edge+.75*mid+.30*v*v)*e;
+      vec3 c=mix(c1,c2,clamp(a,0.,1.))*(a*.9+b*.30+.10)+c3*(pow(clamp(a*.70,0.,1.25),3.)*.95+.22*edge*a);
+      return c0+c*h*uC*(1.+.5*exp(-u.x*u.x*3.));}` },
   { id: 'curtain', name: 'Curtain Light', tag: 'Light', colors: ['#0b0502', '#4a2811', '#b87c42', '#ffe2b4'], glow: .25,
     params: [['Folds', 3, 24, 10], ['Top light', 0, 2, 1]],
     frag: `vec3 scene(vec2 u){
@@ -424,28 +469,30 @@ const SCENES = [
       float rim=.4+.12*u.y+.1*u.x/EX+.2*ss(.12,.0,max(q.x,q.y)/.09);
       return pal(mix(wall,rim,fr));}` },
 
-  { id: 'sky', name: 'Open Sky', tag: 'Nature', colors: ['#0a4a7c', '#3f9ac8', '#7d8a96', '#ffffff'], glow: .1, vignette: .15,
-    params: [['Clouds', 0, 1, .55], ['Cloud size', .4, 2.5, 1], ['Softness', .1, 1, .4]],
-    frag: `vec3 scene(vec2 u){
-      vec2 p=u*.85/uB+orb(.22,0.)+3.;float n=cells(1.4);
-      vec2 q=vec2(fbm(p,n,3),fbm(p+vec2(8.3,2.1),n,3));p+=q*.32;
-      float d=fbm(p,n,7)*1.15,e=fbm(p+vec2(-.07,.13),n,6)*1.15;
-      float cov=ss(-uC*.55,uC*.55,d+(uA-.5)*1.1);
-      float lit=clamp(.74+(d-e)*1.5-(d+uA-.6)*.95,0.,1.);
-      vec3 sky=mix(c0,c1,clamp(.45+q.y*.9-u.y*.3,0.,1.));
-      return mix(sky,mix(c2,c3,lit*lit*(3.-2.*lit)),cov);}` },
-
-  { id: 'heaven', name: 'Heaven Opens', tag: 'Nature', colors: ['#2a130d', '#8a4a34', '#dd9f6c', '#fff2d2'], glow: .55,
-    params: [['Center light', 0, 3, .7], ['Swirl', -2, 2, .5]],
-    frag: `float cl(vec3 p,float n){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*gn(p,n);p=p*2.+vec3(13.7,5.1,0.);n*=2.;a*=.52;}return s;}
-      vec3 scene(vec2 u){
-        float r=length(u)+.001,lr=log(r),a=atan(u.y,u.x)+lr*uB,n=cells(1.5);
-        vec3 p=vec3(vec2(cos(a),sin(a))*2.1+20.,lr*1.7-uP*n);
-        float w=gn(p*vec3(1.,1.,1.)+vec3(9.,0,0),n);p.xy+=w*.5;
-        float d=cl(p,n),e=cl(p+vec3(0.,0.,-.16),n);
-        float lit=clamp(.42+(d-e)*1.6+d*.7,0.,1.)*mix(1.,.62,ss(.3,1.9,r));
-        return pal(lit)+c3*uA*(.5*exp(-r*r*18.)+.38*exp(-r*2.7));}` },
-
+  { id: 'sky', v: 2, name: 'Open Sky', tag: 'Nature', colors: ['#0b4f94', '#4c9ed6', '#8593a6', '#ffffff'], glow: .1, vignette: .12,
+    params: [['Clouds', 0, 1, .5], ['Cloud size', .4, 2.5, 1], ['Softness', .1, 1, .4]],
+    frag: FLOW + `vec3 scene(vec2 u){
+      wind(.5);vec2 p=u*vec2(.8,1.05)/uB+3.,c=clouds(p,vec2(1.5,.12),7);
+      float d=c.x+(uA-.5)*1.5,cov=ss(-.04-uC*.2,.06+uC*.42,d),l=clamp(.66+c.y*.95-ss(.10,1.2,d)*.34,0.,1.);
+      vec3 sky=mix(c1,c0,ss(-.9,1.,u.y+.25*u.x))*(1.+.12*f2(p*.5,3.,2));
+      float thin=ss(.05,.9,.45+gust(u*vec2(.5,1.6)*rot(.25)+9.,vec2(.9,0.),5))*.28;
+      sky=mix(sky,mix(sky,c3,.75),thin);
+      return mix(sky,mix(c2,c3*1.06,l*l*(3.-2.*l)),cov);}` },
+  { id: 'heaven', v: 2, name: 'Heaven Opens', tag: 'Nature', colors: ['#3a1a14', '#9a5440', '#e3a878', '#fff1d4'], glow: .5,
+    params: [['Center light', 0, 3, 1], ['Swirl', -2, 2, .25]],
+    frag: FLOW + `vec3 scene(vec2 u){
+        // Flying through rings of cloud: every ring grows past the viewer once per turn.
+        float r=length(u)+1e-3,N=9.,a=uP*cyc(.4),b=fract(a)*N;int sh=int(floor(b));float part_=fract(b);vec2 dir=u/r;
+        vec3 col=c3*(1.15+.9*uA*exp(-r*5.));
+        for(float j=0.;j<N;j++){
+          float g=(j+part_)/N,id=float((int(j)-sh+18)%9),z=exp2(2.3-3.7*g),hole=.05+2.35*pow(g,2.1);
+          vec2 p=(u*rot(uB*(1.-g)*1.6+id*2.4))*z*1.05+id*7.3,q=((u-dir*.09/z)*rot(uB*(1.-g)*1.6+id*2.4))*z*1.05+id*7.3;
+          float e=puff(p,id,0.,5),f=puff(q,id,0.,4),d=e*.62+(r-hole)/(hole+.10)*.85;
+          float l=clamp(.40+(e-f)*.95-.34*ss(0.,1.3,d)+.42*exp(-max(r-hole,0.)*4.5/(hole+.1)),0.,1.);
+          vec3 k=mix(mix(c0,c1,l),mix(c2,c3,l),clamp(l*1.15-.12,0.,1.));k=mix(k,c3*1.02,exp(-g*8.)*.9);
+          col=mix(col,k*mix(.95,.42,ss(.25,1.,g)),ss(-.02,.24,d)*ss(0.,.10,g)*ss(1.,.93,g));
+        }
+        return col+c3*uA*(.30*exp(-r*r*16.)+.16*exp(-r*2.6));}` },
   { id: 'kingstar', name: 'Star over the Mountain', tag: 'Nature', colors: ['#030204', '#3a150b', '#c4623a', '#ffeadd'], glow: .35,
     params: [['Mountain', .2, 1.6, .85], ['Peak position', -1.5, 1.5, 0], ['Star size', .3, 2.5, 1]],
     frag: TERRAIN + `vec3 scene(vec2 u){
@@ -465,11 +512,11 @@ const SCENES = [
 
   { id: 'bethlehem', v: 2, name: 'Bethlehem Night', tag: 'Nature', colors: ['#040716', '#152a5c', '#4d86a8', '#fff3dc'], glow: .35,
     params: [['Hills', .2, 1.6, .7], ['Star position', -1.5, 1.5, .35], ['Star size', .3, 2.5, 1]],
-    frag: `float hill(float x,float j){x+=j*3.7+uSeed;return -.30-.19*j+uA*(.13*sin(x*(1.05+j*.12)+j*1.9)+.05*sin(x*2.3+j*4.1)+.012*sin(x*6.1+j));}
+    frag: FLOW + `float hill(float x,float j){x+=j*3.7+uSeed;return -.30-.19*j+uA*(.13*sin(x*(1.05+j*.12)+j*1.9)+.05*sin(x*2.3+j*4.1)+.012*sin(x*6.1+j));}
       vec3 scene(vec2 u){
-        float X=uB,n=cells(1.2),z=uC*(1.+.05*wav(2.,0.)+.03*wav(5.,.4));vec2 q=u-vec2(X,.42);float r=length(q);
+        wind(.4);float X=uB,z=uC*(1.+.05*wav(2.,0.)+.03*wav(5.,.4));vec2 q=u-vec2(X,.42);float r=length(q);
         vec3 col=mix(c2*.42,c1*.62,ss(-.35,.25,u.y));col=mix(col,c0,ss(.05,1.05,u.y));
-        col+=c1*.22*ss(.35,.9,.5+fbm(u*rot(.5)*vec2(.6,1.5),n,5))*ss(-.1,.6,u.y)+c3*stars(u,.075)*ss(-.1,.6,u.y)*.55;
+        col+=c1*.30*ss(.30,.95,.5+gust(u*rot(.3)*vec2(.6,1.7),vec2(.9,0.),5))*ss(-.1,.6,u.y)+c3*stars(u,.075)*ss(-.1,.6,u.y)*.55;
         // The star: a small core, a slim cross of light and a long beam down to the town.
         vec2 a=abs(q);float w=max(.0016,PX*.6);
         col+=c3*(1.5*exp(-r*r/(.00055*z*z))+.26*exp(-r*9./z)+.07*exp(-r*2.8/z));
@@ -511,18 +558,18 @@ const SCENES = [
           v=max(v,fern(p,L,s)*(.3+.7*s.z*s.z));}
         float sh=.8+.35*gn(vec3(u*1.1+5.,uP*n),n);
         return col*(1.-.25*min(v,1.))+uB*sh*(c3*v*.62+mix(c2,c3,.5)*.16*ss(.62,1.05,ed+.12*fbm(u*2.,n,4)));}` },
-  { id: 'ripples', name: 'Ripples', tag: 'Nature', colors: ['#050505', '#3c3c3e', '#a2a2a6', '#f2f2f4'], glow: .15,
+  { id: 'ripples', v: 2, name: 'Ripples', tag: 'Nature', colors: ['#050506', '#34353a', '#a4a6ad', '#f6f6f8'], glow: .2,
     params: [['Rings', .4, 4, 1.4], ['Distortion', 0, 2, .3]],
-    frag: `vec3 scene(vec2 u){
-      float r=length(u),n=cells(1.6);vec2 d=u/max(r,1e-3);
-      float w=ss(0.,.4,r)*gn(vec3(d*1.6+r*.7,uP*n),n),s=gn(vec3(d*vec2(26.)*1.+r*2.,uP*n),n);
-      float x=pow(r,.8)*uA+.09*uB*w-uP*cyc(.5),f=fract(x);
-      float v=.1+.85*pow(f,1.2)*ss(1.,.8,f)+.16*exp(-sq((f-.3)*9.))+.5*w*uB*(.2+3.2*f*(1.-f));
-      v+=s*.09*ss(.35,1.7,r)*(.6+uB);
-      v+=(h3(vec3(gl_FragCoord.xy*1080./uR.y,3)).x-.5)*.16*ss(.8,1.9,r);
-      v=mix(v,.72+.5*w,exp(-r*r*70.)*.8);
-      return pal(v*mix(1.12,.6,ss(.6,2.1,r))+.03);}` },
-
+    frag: FLOW + `float ring(vec2 u){
+        // Rings run outwards from a falling drop and get lower on their way.
+        float r=length(u)*(1.+.05*uB*gust(u*1.1+4.,vec2(.5),2)),x=pow(r+.02,.86)*uA*1.35-uP*cyc(.9),s=sin(TAU*x);
+        return (exp(s*1.1)-1.27)*ss(0.,.16,r)*exp(-r*.75)*.075/uA+uB*.018*gust(u*1.6,vec2(.6,.2),3);}
+      vec3 scene(vec2 u){
+        wind(.5);float e=.006,h=ring(u),r=length(u);vec2 g=vec2(ring(u+vec2(e,0))-h,ring(u+vec2(0,e))-h)/e;
+        vec3 N=normalize(vec3(-g*1.9,1.)),R=reflect(vec3(u*.12,-1.),N);
+        float l=.5+.5*dot(N,normalize(vec3(-.55,.75,.35))),sky=ss(-.55,.95,R.y*.9-R.x*.45);
+        float s=pow(max(dot(N,normalize(vec3(-.35,.5,.82))),0.),50.),drop=exp(-r*r*900.)*(.6+.4*wav(.9,.25));
+        return pal(clamp(.03+.62*sky*l+.16*l,0.,1.))*mix(1.15,.40,ss(.3,2.,r))+c3*(s*.5*exp(-r*.6)+drop*.5);}` },
   { id: 'cross', name: 'Backlit Cross', tag: 'Cross', colors: ['#020100', '#2c190c', '#b88a52', '#fff3cc'], glow: .3,
     params: [['Cross size', .3, 1.1, .64], ['Thickness', .08, .35, .18], ['Light rays', 0, 2, 1]],
     frag: `vec3 lamp(vec2 u,vec2 L,float pw,float dz){

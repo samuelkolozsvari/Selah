@@ -31,6 +31,13 @@ const bad = await run(`
     if (R.gl.isContextLost()) return s.id + ' crashes';
     if (R.gl.getError() || new Set(b).size < 4) bad.push(s.id);
   }
+  // Each modifier alone, then all together.
+  for (const list of [...MODS.map(m => [m]), MODS]) {
+    R.render({ ...defaults(sceneOf('hills')), mods: Object.fromEntries(list.map(([id, , params]) => [id, modStart(params)])) }, .3, 320, 180);
+    const b = new Uint8Array(320 * 180 * 4); R.gl.readPixels(0, 0, 320, 180, R.gl.RGBA, R.gl.UNSIGNED_BYTE, b);
+    if (R.gl.isContextLost()) return 'modifier ' + list[0][0] + ' crashes';
+    if (R.gl.getError() || new Set(b).size < 4) bad.push('modifier ' + list[0][0]);
+  }
   exporting = false; return bad.join() || 'all fine';`);
 console.log('visuals:', bad);
 if (bad !== 'all fine') throw new Error('Some visuals do not draw.');

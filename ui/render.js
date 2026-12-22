@@ -68,11 +68,11 @@ function createRenderer() {
       part: sc.part && program(COMMON + PART_VERT + sc.part + PART_MAIN, PART_FRAG),
     };
   }
-  function target(w, h, format = gl.RGBA16F, filter = gl.LINEAR) {
+  function target(w, h, format = gl.RGBA16F, filter = gl.LINEAR, levels = 1) {
     const tex = gl.createTexture(), fb = gl.createFramebuffer();
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, format, w, h);
-    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.texStorage2D(gl.TEXTURE_2D, levels, format, w, h);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, levels > 1 ? gl.LINEAR_MIPMAP_LINEAR : filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     return { tex, fb, w, h };
   }
@@ -82,7 +82,7 @@ function createRenderer() {
     if (targets.has(key)) return targets.get(key);
     if (targets.size > 2) {
       const [old, list] = targets.entries().next().value;
-      for (const t of [...list.all, ...(list.sum ? [list.sum] : [])]) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); }
+      for (const t of [...list.all, list.sum, list.raw].filter(Boolean)) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fb); }
       targets.delete(old);
     }
     const all = [target(w, h)]; let hh = h;
@@ -155,7 +155,7 @@ function createRenderer() {
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n * 2);
     gl.disable(gl.BLEND); bind(0, c.sum);
   }
-  let shapesProg;
+  let shapesProg, modProg;
   const bind = (slot, t) => { gl.activeTexture(gl.TEXTURE0 + slot); gl.bindTexture(gl.TEXTURE_2D, t.tex); };
   const into = (t) => { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.viewport(0, 0, t.w, t.h); };
   const tri = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -171,12 +171,20 @@ function createRenderer() {
     gl.disable(gl.BLEND);
     textTextures(sc, d);
     if (rebuilt) sumShapes(d, u, levels, w, h);
-    into(all[0]);
+    // With modifiers the visual goes to a picture of its own first; its smaller copies serve the blurs.
+    const modified = Object.keys(d.mods).length > 0;
+    if (modified) levels.raw ??= target(w, h, gl.RGBA16F, gl.LINEAR, Math.floor(Math.log2(Math.max(w, h))) + 1);
+    into(modified ? levels.raw : all[0]);
     prog.back(u); tri();
     if (prog.part) {
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
       prog.part(u);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.round(sc.count * d.amount * Math.max(1, w / h / (16 / 9))));
+    }
+    if (modified) {
+      gl.disable(gl.BLEND); into(all[0]); bind(0, levels.raw); gl.generateMipmap(gl.TEXTURE_2D);
+      modProg ??= program(FULL_VERT, MOD_FRAG);
+      modProg({ ...u, ...modUniforms(d.mods) }); tri();
     }
     if (d.title.trim()) {
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
