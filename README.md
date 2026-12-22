@@ -18,7 +18,7 @@ Selah works without internet.
 
 
 - **Add picture**: choose, drop or paste a picture. The app rebuilds it from thousands of small shapes drawn by code, so it stays sharp in 4K, and turns it into a moving, seamless loop. Turn on "Move parts by dragging" and pull any part of the picture somewhere else; "Drawn as: Photo" uses the original picture instead. The app follows the light streaks in the picture; change direction, flow, shimmer, camera and colors on the right.
-- **Visuals**: 53 more, all drawn live with code.
+- **Visuals**: 90 more, all drawn live with code.
 - **Design**: colors, shape, speed, words and title on the right. "New variation" gives a new random layout.
 - **Export**: seamless MP4 loop (H.264) or PNG, in HD, 4K or ultrawide 3840 × 1280.
 - **Save design**: stored on this computer, inside the app.
@@ -26,7 +26,7 @@ Selah works without internet.
 ## For developers
 
 - `src-tauri/`: the Rust app (Tauri 2): window, save dialog, file writing, full screen. `fit.rs` turns a picture into shapes.
-- `ui/`: `scenes.js` and `scenes-more.js` (visuals), `picture.js` (picture to motion), `render.js` (WebGL), `mp4.js` (video file writer), `app.js` (interface).
+- `ui/`: `scenes.js`, `scenes-more.js` and `scenes-extra.js` (visuals), `picture.js` (picture to motion), `render.js` (WebGL), `mp4.js` (video file writer), `app.js` (interface).
 - `brand/`: the logo as SVG.
 - Build: `cd src-tauri && cargo tauri build`, result in `src-tauri/target/release/bundle/`.
 - Release: change the version in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push a tag such as `v1.0.1`. GitHub builds both installers and publishes them (`.github/workflows/release.yml`).

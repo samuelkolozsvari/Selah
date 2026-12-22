@@ -13,13 +13,27 @@ ws.onmessage = e => { const m = JSON.parse(e.data); open.get(m.id)?.(m); };
 let id = 0;
 const send = (method, params = {}) => new Promise(ok => { open.set(++id, ok); ws.send(JSON.stringify({ id, method, params })); });
 const run = async code => {
-  const { result } = await send('Runtime.evaluate', { expression: `(async () => { ${code} })()`, awaitPromise: true, returnByValue: true });
+  const { result, error } = await send('Runtime.evaluate', { expression: `(async () => { ${code} })()`, awaitPromise: true, returnByValue: true });
+  if (error) throw new Error(error.message + ' (the page reloaded: the graphics process probably crashed)');
   if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? 'error in page');
   return result.result.value;
 };
 await wait(5000);
 console.log('app:', await run(`return JSON.stringify([location.href, isSecureContext, !!native, SCENES.length, R.gl.getError()])`));
 writeFileSync('try-app.png', Buffer.from((await send('Page.captureScreenshot')).result.data, 'base64'));
+// Direct3D's shader compiler can crash on code that works on a Mac, so every visual is drawn once here.
+const bad = await run(`
+  exporting = true; const bad = [];
+  for (const s of SCENES) {
+    R.render(defaults(s), .3, 320, 180); const b = new Uint8Array(320 * 180 * 4);
+    R.gl.readPixels(0, 0, 320, 180, R.gl.RGBA, R.gl.UNSIGNED_BYTE, b);
+    await new Promise(r => setTimeout(r, 30));
+    if (R.gl.isContextLost()) return s.id + ' crashes';
+    if (R.gl.getError() || new Set(b).size < 4) bad.push(s.id);
+  }
+  exporting = false; return bad.join() || 'all fine';`);
+console.log('visuals:', bad);
+if (bad !== 'all fine') throw new Error('Some visuals do not draw.');
 const shapes = await run(`
   const [c, x] = newCanvas(320, 180); x.fillStyle = '#e80'; x.fillRect(60, 40, 90, 90);
   await addPicture(new File([await new Promise(r => c.toBlob(r))], 'a.png', { type: 'image/png' }));

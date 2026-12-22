@@ -193,10 +193,12 @@ function paintBigWord(s) {
 }
 function paintWordTile(s) {
   const text = (s.text.replace(/\n/g, ' ').trim() || ' ') + ' ';
-  const m = newCanvas(1, 1)[1]; m.font = `900 400px ${fontOf(s.font)}`;
-  const width = m.measureText(text).width, w = Math.max(64, Math.min(4096, Math.round(width)));
-  const [c, x] = newCanvas(w, Math.max(16, Math.round(w / width * 440)));
-  x.scale(w / width, w / width); x.font = m.font; x.textBaseline = 'middle'; x.fillText(text, 0, 232);
+  const m = newCanvas(1, 1)[1]; m.font = `900 400px ${fontOf(s.font)}`; m.textBaseline = 'middle';
+  const size = m.measureText(text), width = size.width, w = Math.max(64, Math.min(4096, Math.round(width)));
+  // Taller rows where accents (É, Ő) or tails (g) would be cut off.
+  const up = Math.max(232, size.actualBoundingBoxAscent + 14), down = Math.max(208, size.actualBoundingBoxDescent + 14);
+  const [c, x] = newCanvas(w, Math.max(16, Math.round(w / width * (up + down))));
+  x.scale(w / width, w / width); x.font = m.font; x.textBaseline = 'middle'; x.fillText(text, 0, up);
   return c;
 }
 function paintPage(s) {
@@ -405,18 +407,19 @@ const SCENES = [
 
   { id: 'room', name: 'Light Room', tag: 'Color', colors: ['#0c4258', '#2f8aa6', '#9fd6da', '#e6fbf6'], glow: .12, vignette: .15,
     params: [['Depth', .3, 4, 1.1], ['Light movement', 0, 2, 1]],
+    // Masks (w: which wall) instead of branches: Direct3D's shader compiler crashed on the branching version.
     frag: `vec3 scene(vec2 u){
-      vec2 B=vec2(EX-.09,EY-.09);float cam=2.3;vec2 a=abs(u);
-      if(a.x>B.x||a.y>B.y){float e=max(a.x-B.x,a.y-B.y)/.09;return pal(.4+.12*u.y+.1*u.x/EX+.2*ss(.12,.0,e));}
-      vec3 rd=vec3(u,cam);
-      float tx=B.x/max(a.x,1e-4),ty=B.y/max(a.y,1e-4),tz=(cam+uA)/cam,t=min(tz,min(tx,ty));
-      vec3 p=vec3(u*t,cam*(t-1.)),N=t==tz?vec3(0,0,-1):t==tx?vec3(-sign(u.x),0,0):vec3(0,-sign(u.y),0);
+      vec2 B=vec2(EX-.09,EY-.09),a=abs(u),q=a-B;float cam=2.3,fr=step(0.,max(q.x,q.y));vec2 v=min(a,B)*sign(u);
+      float tx=B.x/max(abs(v.x),1e-4),ty=B.y/max(abs(v.y),1e-4),tz=(cam+uA)/cam,t=min(tz,min(tx,ty));
+      vec3 w;w.z=step(tz,min(tx,ty));w.x=(1.-w.z)*step(tx,ty);w.y=1.-w.z-w.x;
+      vec3 p=vec3(v*t,cam*(t-1.)),N=-w*vec3(sign(u),1.);
       vec3 L=vec3(vec2(-.35,.35)*B+orb(.55*uB,0.)*vec2(B.x*.8,.5),.35*uA),d=L-p;float r=dot(d,d);
       float dif=max(0.,dot(N,d)/sqrt(r))/(1.+r*.55);
-      vec3 e=vec3(B-abs(p.xy),uA-p.z);
-      float ao=1.;if(N.x==0.)ao*=1.-.4*exp(-e.x*5.);if(N.y==0.)ao*=1.-.4*exp(-e.y*5.);if(N.z==0.)ao*=1.-.4*exp(-e.z*5.);
-      float edge=.1*exp(-min(min(N.x==0.?e.x:9.,N.y==0.?e.y:9.),N.z==0.?e.z:9.)*70.);
-      return pal((.24+dif*.72+.14*(N.y>0.?1.:0.)+(N.z<0.?.1:0.))*ao+edge);}` },
+      vec3 e=vec3(B-abs(p.xy),uA-p.z)+w*9.,k=1.-(1.-w)*.4*exp(-e*5.);
+      float ao=k.x*k.y*k.z,edge=.1*exp(-min(min(e.x,e.y),e.z)*70.);
+      float wall=(.24+dif*.72+.14*step(.5,N.y)+.1*step(.5,w.z))*ao+edge;
+      float rim=.4+.12*u.y+.1*u.x/EX+.2*ss(.12,.0,max(q.x,q.y)/.09);
+      return pal(mix(wall,rim,fr));}` },
 
   { id: 'sky', name: 'Open Sky', tag: 'Nature', colors: ['#0a4a7c', '#3f9ac8', '#7d8a96', '#ffffff'], glow: .1, vignette: .15,
     params: [['Clouds', 0, 1, .55], ['Cloud size', .4, 2.5, 1], ['Softness', .1, 1, .4]],

@@ -134,11 +134,6 @@ function setFormat() {
   const [, w, h] = FORMATS[design.format];
   $('stage').style.setProperty('--ar', w / h);
 }
-// The interface takes its accent from the light color of the visual, lifted until it reads well on dark.
-function setAccent() {
-  const c = [1, 3, 5].map(i => (parseInt(design.colors[2].slice(i, i + 2), 16) + parseInt(design.colors[3].slice(i, i + 2), 16)) / 2), lift = Math.max(0, 185 - Math.max(...c));
-  document.documentElement.style.setProperty('--accent', `rgb(${c.map(v => Math.round(Math.min(255, v + lift))).join(' ')})`);
-}
 function drawPanel() {
   const sc = sceneOf(design.scene), base = defaults(sc), top = $('panel').scrollTop;
   const isPicture = sc.id === 'picture', pic = isPicture && PICTURES[design.image], code = !!pic?.shapes && design.style === 'code';
@@ -149,7 +144,7 @@ function drawPanel() {
   });
   const colors = ['Dark', 'Deep', 'Main', 'Light'].map((t, i) => {
     const c = el('input', { type: 'color', value: design.colors[i] });
-    c.oninput = () => { design.colors[i] = c.value; looks.forEach(b => b.ariaPressed = false); setAccent(); changed(); };
+    c.oninput = () => { design.colors[i] = c.value; looks.forEach(b => b.ariaPressed = false); changed(); };
     return el('label', {}, c, t);
   });
   const mover = el('button', { className: 'wide', onclick: () => { setMoving(!moving); mover.ariaPressed = moving; } }, 'Move parts by dragging'); mover.ariaPressed = moving;
@@ -173,7 +168,7 @@ function drawPanel() {
     section(isPicture ? 'Movement' : 'Shape',
       ...(isPicture ? [select('Direction', 'flow', [['auto', 'Automatic (follows the picture)'], ['still', 'None'], ['down', 'Down'], ['up', 'Up'], ['left', 'Left'], ['right', 'Right'], ['outward', 'Outward from the middle']])] : []),
       ...(sc.params || []).slice(0, 5).map(([label, min, max, def], i) => slider(label, min, max, def, () => design.p[i], v => design.p[i] = v,
-        sc.steps?.[i] || (/^(Flutes|Columns|Rows|Bars|Big lights|Angle|Tubes|Frames|Steps|Lines)$/.test(label) ? 1 : undefined))),
+        sc.steps?.[i] || (/^(Flutes|Columns|Rows|Bars|Big lights|Angle|Tubes|Frames|Steps|Lines|Ribs|Shards|Dash count|Line count|Tilt|Direction)$/.test(label) ? 1 : undefined))),
       ...(sc.count ? [slider(isPicture ? 'Floating lights' : 'Amount', isPicture ? 0 : .1, 3, base.amount, () => design.amount, v => design.amount = v)] : [])),
     section('Look', ...LOOK.map(([k, label, min, max]) => slider(label, min, max, base[k], () => design[k], v => design[k] = v, k === 'speed' ? .05 : undefined))),
     section('Title on top',
@@ -185,7 +180,7 @@ function drawPanel() {
       segment('Loop length in seconds (at speed 1)', 'dur', [5, 10, 15, 20, 30, 60].map(n => [n, String(n)]))),
   );
   $('panel').scrollTop = top;
-  setFormat(); setAccent();
+  setFormat();
 }
 
 // ---- Move parts of a rebuilt picture ----

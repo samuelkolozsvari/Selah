@@ -1,7 +1,7 @@
 <!doctype html><meta charset="utf-8"><title>Loop check</title>
 <!-- Self-check: open after editing scenes.js. Each visual must have identical first and last loop frames and must move. -->
 <body style="font:15px system-ui;background:#111;color:#eee"><h1>Loop check</h1><ul id="out"></ul>
-<script src="scenes.js"></script><script src="scenes-more.js"></script><script src="picture.js"></script><script src="render.js"></script>
+<script src="scenes.js"></script><script src="scenes-more.js"></script><script src="scenes-extra.js"></script><script src="picture.js"></script><script src="render.js"></script>
 <script>
 const R = createRenderer(), W = 320, H = 180;
 const frame = (d, p) => { R.render(d, p, W, H); const b = new Uint8Array(W * H * 4); R.gl.readPixels(0, 0, W, H, R.gl.RGBA, R.gl.UNSIGNED_BYTE, b); return b; };
