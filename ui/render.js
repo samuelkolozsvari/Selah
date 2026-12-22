@@ -166,7 +166,7 @@ function createRenderer() {
       canvas.width = exact ? w : Math.max(w, canvas.width); canvas.height = exact ? h : Math.max(h, canvas.height);
     }
     const sc = SCENES.find(x => x.id === d.scene), rebuilt = !!sc.shapes && d.style === 'code' && !!PICTURES[d.image]?.shapes, prog = sceneProgram(sc, rebuilt), levels = chain(w, h), { all, first } = levels;
-    const u = { uR: [w, h], uP: phase, uK: d.speed * d.dur / 10, uSeed: d.seed, uZoom: d.zoom, uA: d.p[0] ?? 0, uB: d.p[1] ?? 0, uC: d.p[2] ?? 0, uD: d.p[3] ?? 0, uE: d.p[4] ?? 0, uT: 0, uT2: 1 };
+    const u = { uR: [w, h], uP: phase, uK: d.dur / 10, uSeed: d.seed, uZoom: d.zoom, uA: d.p[0] ?? 0, uB: d.p[1] ?? 0, uC: d.p[2] ?? 0, uD: d.p[3] ?? 0, uE: d.p[4] ?? 0, uT: 0, uT2: 1 };
     d.colors.forEach((c, i) => u['c' + i] = linear(c));
     gl.disable(gl.BLEND);
     textTextures(sc, d);

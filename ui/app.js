@@ -12,6 +12,8 @@ const defaults = sc => ({
   speed: 1, zoom: 1, bright: 1, glow: sc.glow, vignette: sc.vignette ?? .35, grain: .12,
   text: sc.text || '', words: sc.words || '', font: sc.font || '', image: '', flow: 'auto', style: 'code', moves: [], ...SHARED,
 });
+// Speed plays the same loop faster or slower. (Fitting more movement into a fixed length needs whole cycles, which made the slider jump.)
+const loopLength = d => d.dur / d.speed;
 // Stored data may be old or damaged: keep only values that have the right type.
 function restore(raw) {
   const sc = raw && sceneOf(raw.scene); if (!sc) return null;
@@ -21,7 +23,7 @@ function restore(raw) {
   if (Array.isArray(raw.colors)) d.colors = d.colors.map((c, i) => /^#[0-9a-f]{6}$/i.test(raw.colors[i]) ? raw.colors[i] : c);
   if (Array.isArray(raw.moves)) d.moves = raw.moves.filter(m => Array.isArray(m) && m.length === 5 && m.every(Number.isFinite)).slice(0, 8);
   if (!FORMATS[d.format]) d.format = 'hd';
-  d.dur = Math.min(60, Math.max(5, d.dur));
+  d.dur = Math.min(60, Math.max(5, d.dur)); d.speed = Math.min(3, Math.max(.25, d.speed));
   return d;
 }
 const load = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
@@ -173,14 +175,14 @@ function drawPanel() {
       ...(sc.params || []).slice(0, 5).map(([label, min, max, def], i) => slider(label, min, max, def, () => design.p[i], v => design.p[i] = v,
         sc.steps?.[i] || (/^(Flutes|Columns|Rows|Bars|Big lights|Angle|Tubes|Frames|Steps|Lines)$/.test(label) ? 1 : undefined))),
       ...(sc.count ? [slider(isPicture ? 'Floating lights' : 'Amount', isPicture ? 0 : .1, 3, base.amount, () => design.amount, v => design.amount = v)] : [])),
-    section('Look', ...LOOK.map(([k, label, min, max]) => slider(label, min, max, base[k], () => design[k], v => design[k] = v))),
+    section('Look', ...LOOK.map(([k, label, min, max]) => slider(label, min, max, base[k], () => design[k], v => design[k] = v, k === 'speed' ? .05 : undefined))),
     section('Title on top',
       field('Text (leave empty for none)', 'title', 2), fontSelect('titleFont'),
       slider('Size', .03, .5, .12, () => design.titleSize, v => design.titleSize = v),
       slider('Height', .05, .95, .5, () => design.titleY, v => design.titleY = v)),
     section('Output',
       segment('Screen format', 'format', [['hd', 'HD'], ['uhd', '4K'], ['wide', 'Ultrawide']], setFormat),
-      segment('Loop length in seconds', 'dur', [5, 10, 15, 20, 30, 60].map(n => [n, String(n)]))),
+      segment('Loop length in seconds (at speed 1)', 'dur', [5, 10, 15, 20, 30, 60].map(n => [n, String(n)]))),
   );
   $('panel').scrollTop = top;
   setFormat(); setAccent();
@@ -224,8 +226,8 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   if (exporting) return;
-  if (playing) { phase = (phase + dt / design.dur) % 1; $('scrub').value = phase; fill($('scrub')); }
-  $('time').textContent = `${(phase * design.dur).toFixed(1)} / ${design.dur} s`;
+  if (playing) { phase = (phase + dt / loopLength(design)) % 1; $('scrub').value = phase; fill($('scrub')); }
+  $('time').textContent = `${(phase * loopLength(design)).toFixed(1)} / ${+loopLength(design).toFixed(1)} s`;
   // Lower the preview resolution on slow machines; export is always full size.
   // Browsers cap at 30 fps in low power mode, so only react below about 22 fps.
   if (!thumbs.length && !hover && dt < .1) { slow = slow * .97 + dt * .03; if (slow > .045 && quality > .4) { quality -= .2; slow = 0; } }
@@ -371,7 +373,8 @@ const fileName = (d, ext) => `${sceneOf(d.scene).name.toLowerCase().replace(/\W+
 const tick = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
 async function encodeVideo(d, fps, bpp, onProgress, isCancelled) {
   if (!self.VideoEncoder) throw new Error('This browser cannot create video. Please use a current Safari, Chrome or Edge.');
-  const [, w, h] = FORMATS[d.format], frames = Math.round(d.dur * fps);
+  const [, w, h] = FORMATS[d.format], frames = Math.round(loopLength(d) * fps);
+  if (frames * w * h * bpp / 8 > 2e9) throw new Error('This video would be too large. Choose a shorter loop, more speed, HD or 30 fps.');
   const config = { codec: w > 1920 ? 'avc1.640034' : 'avc1.64002a', width: w, height: h, framerate: fps, bitrate: Math.round(w * h * fps * bpp), avc: { format: 'avc' } };
   if (!(await VideoEncoder.isConfigSupported(config)).supported) throw new Error('This computer cannot encode this size. Try HD or 30 fps.');
   const samples = []; let failure, avcC, color;
@@ -414,7 +417,7 @@ async function encodeStill(d, at) {
 
 let cancelled = false;
 $('export').onclick = () => {
-  $('exportInfo').textContent = `${sceneOf(design.scene).name} · ${FORMATS[design.format][0]} · ${design.dur} second seamless loop`;
+  $('exportInfo').textContent = `${sceneOf(design.scene).name} · ${FORMATS[design.format][0]} · ${+loopLength(design).toFixed(1)} second seamless loop`;
   $('exportMsg').textContent = ''; $('exportDialog').showModal();
 };
 $('cancelExport').onclick = () => { if (exporting) cancelled = true; else $('exportDialog').close(); };
