@@ -27,13 +27,22 @@ jobs:
         working-directory: src-tauri
       - run: npx --yes @tauri-apps/cli@2 build --target ${{ matrix.target }} --bundles ${{ matrix.bundle }}
       - run: cp src-tauri/target/${{ matrix.target }}/release/bundle/${{ matrix.bundle }}/Selah* ${{ matrix.file }}
-      - name: Install and try the Windows app
+      - name: Install the Windows app and check that it starts
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           Start-Process -Wait .\Selah-Windows-Setup.exe -ArgumentList /S
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
-          Start-Process "$env:LOCALAPPDATA\Selah\selah.exe"
+          $app = Start-Process "$env:LOCALAPPDATA\Selah\selah.exe" -PassThru
+          Start-Sleep 10
+          if ($app.HasExited -or -not (Get-Process msedgewebview2 -ErrorAction SilentlyContinue)) { throw 'The installed app does not start.' }
+          Stop-Process $app
+      # The installer must not have a debugging port, so this drives a second build that does.
+      - name: Try the features of the Windows app
+        if: runner.os == 'Windows'
+        run: |
+          node -e "const c=JSON.parse(require('fs').readFileSync('src-tauri/tauri.conf.json'));c.app.windows[0].additionalBrowserArgs='--remote-debugging-port=9222';require('fs').writeFileSync('try.json',JSON.stringify({identifier:'app.selah.try',app:c.app}))"
+          npx --yes @tauri-apps/cli@2 build --target ${{ matrix.target }} --no-bundle --config try.json
+          src-tauri/target/${{ matrix.target }}/release/selah.exe &
           node .github/try-app.mjs
       - uses: actions/upload-artifact@v7
         if: always()
