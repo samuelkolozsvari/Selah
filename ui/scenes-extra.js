@@ -9,35 +9,60 @@ float rock(vec2 p,vec2 l){
 `;
 const HILLS = `
 vec3 blueSky(vec2 p,float n){
-  float f=.5+fbm(p*vec2(.8,1.2)+4.+.35*vec2(fbm(p+9.,n,3),fbm(p,n,3)),n,6)*1.25;
-  return mix(mix(c2,c2*c2*.55,ss(-.6,1.,p.y)),vec3(1.05),ss(.52,.86,f)*(.75+.25*f));
+  vec2 q=p*vec2(.62,.95)+4.,w=vec2(fbm(q,n,3),fbm(q+9.,n,3));q+=w*.42;
+  float d=fbm(q,n,7)*1.15,e=fbm(q+vec2(-.06,.13),n,6)*1.15,l=clamp(.8+(d-e)*1.3-d*.45,0.,1.);
+  return mix(mix(mix(c2,vec3(1),.42),mix(c2,c2*c2,.5),ss(-.7,.9,p.y)),mix(mix(c2,vec3(1),.55)*.8,vec3(1.04),l),ss(-.02,.34,d));
 }
-// Rolling meadow from far to near; low = height of the nearest hill.
+// Rolling meadow from far to near. Fine grass far away, longer blades in front.
 vec3 meadow(vec2 u,vec3 col,float flowers){
-  float n=cells(1.4);
+  float n=cells(1.2);vec3 air=mix(c2,vec3(1),.45);
   for(float j=0.;j<5.;j++){
-    float x=u.x*(1.5-j*.2)+j*7.3+uSeed*2.7,h=.22-j*.27+.24*(vn2(vec2(x*.9,j))-.5)*2.+.05*(vn2(vec2(x*2.6,j+4.))-.5);
-    float d=h-u.y;if(d<0.)continue;
-    float k=8.+j*7.,sl=vn2(vec2(x*.9+.1,j))-vn2(vec2(x*.9-.1,j));
-    float g=.55+.5*vn2(vec2(u.x*k*4.+.35*wav(1.,x*.1),u.y*k*1.2+x))-.2*vn2(vec2(x,u.y*3.)*k*.5);
-    float li=(.5+.55*exp(-d*3.4)-sl*.9)*(.72+.65*gn(vec3(u*.9+j,uP*n),n)+.12*j);
-    vec3 c=mix(c0,mix(c1,c3,clamp(li*g*.9-.1,0.,1.)),clamp(li*g*1.5,0.,1.));
-    vec2 q=u*k*1.7+j*5.,i=floor(q);vec3 r=h3(vec3(i,20.+j)),s=h3(vec3(i,30.+j));
-    float f=exp(-sq(length(q-i-.25-.5*r.xy-vec2(.05*wav(2.,r.x),0.))*(4.5+4.*s.x)))*step(1.-.75*flowers,r.z)*ss(.0,.06,d);
-    c=mix(c,mix(vec3(.95,.9,.75),mix(vec3(1.,.55,.12),vec3(.9,.18,.22),step(.6,s.z)),step(.4,s.y))*(.35+.8*li),f);
-    col=mix(col,mix(c,c1*.8+c3*.12,.3-.06*j),ss(0.,PX*2.,d));
+    float x=u.x*(1.25-j*.13)+j*2.7+uSeed*1.9,h=.2-j*.27+.13*sin(x*1.15+j)+.07*sin(x*2.1+j*2.3);
+    float d=h-u.y;if(d<-PX)continue;
+    float sl=.15*cos(x*1.15+j)+.147*cos(x*2.1+j*2.3),k=120.-j*13.,lean=.5*wav(1.,x*.12)+2.*vn2(vec2(x*1.5,u.y*3.));
+    float bl=vn2(vec2(u.x*k+lean,u.y*k*.26+j*9.))+.8*vn2(vec2(u.x*k*2.3-lean,u.y*k*.55))-.9,fd=ss(1.1,.25,PX*k);
+    float li=.40+.42*exp(-d*3.2)-sl*.95+.30*gn(vec3(u*vec2(.8,1.4)+j*3.,uP*n),n)+.05*(vn2(vec2(x*5.,d*16.))-.5);
+    vec3 c=mix(c1*.55,c3,clamp(li,0.,1.))*(.92+bl*fd*(.18+.06*j));
+    float K=26.-j*3.6;vec2 q=vec2(u.x,u.y*1.7)*K+j*5.,i=floor(q);vec3 r=h3(vec3(i,20.+j)),s=h3(vec3(i,30.+j));
+    float z=.10+.07*s.x,f=ss(z+PX*K,z-PX*K,length(q-i-.25-.5*r.xy))*step(1.-.22*flowers*vn2(vec2(x*3.,j+u.y*4.))*1.6,r.z)*ss(.0,.05,d);
+    c=mix(c,mix(vec3(1.,.97,.9),vec3(1.,.78,.25),step(.72,s.y))*(.45+.65*li),f*.9);
+    col=mix(col,mix(c,air,.34*exp(-j*.75)),ss(-PX,PX,d));
   }
   return col;
 }
 `;
-// A flying dove, drawn as soft curves; uT holds its shape.
+// The dove from the front with spread wings, built from single feathers. Red = brightness, alpha = shape.
 function paintDove() {
-  const [c, x] = newCanvas(1024, 1024);
-  x.translate(512, 512); x.scale(4.3, 4.3); x.fill(new Path2D(
-    'M-72 24C-62 18 -56 10 -44 10C-34 10 -28 16 -18 15C-10 8 -2 -10 2 -34C6 -60 20 -84 48 -100C46 -88 50 -82 58 -80C52 -72 54 -64 62 -60C54 -54 54 -46 62 -42C52 -36 50 -30 56 -24C46 -20 42 -14 44 -8C38 -2 34 6 32 14'
-    + 'C48 26 72 34 100 32C92 40 84 44 76 46C82 50 88 53 96 54C78 66 48 62 28 52C8 58 -20 56 -38 42C-46 36 -50 30 -58 28C-62 27 -68 26 -72 24Z'));
-  // The far wing, separated from the near one by a thin gap.
-  x.fill(new Path2D('M-26 8C-44 -4 -62 -30 -58 -76C-50 -70 -44 -70 -38 -74C-38 -66 -32 -62 -26 -64C-26 -56 -20 -52 -14 -52C-10 -30 -12 -8 -20 8Z'));
+  const [c, x] = newCanvas(2048, 2048), T = Math.PI / 180, mix = (a, b, t) => a + (b - a) * t;
+  const gray = v => `rgb(${[0, 0, 0].map(() => Math.round(v * 255))})`;
+  const feather = (px, py, angle, length, width, light = 1) => {
+    x.save(); x.translate(px, py); x.rotate(angle * T);
+    const g = x.createLinearGradient(0, -width, 0, width);
+    g.addColorStop(0, gray(light)); g.addColorStop(.5, gray(light * .9)); g.addColorStop(1, gray(light * .5));
+    x.fillStyle = g; x.beginPath(); x.moveTo(0, -width * .3);
+    x.bezierCurveTo(length * .35, -width * 1.05, length * .97, -width * 1.05, length, width * .1);
+    x.bezierCurveTo(length * .97, width * .85, length * .4, width, 0, width * .3); x.fill(); x.restore();
+  };
+  x.clearRect(0, 0, 2048, 2048); x.translate(1024, 1080); x.scale(8.6, 8.6);
+  for (let i = 0; i < 4; i++) for (const s of i ? [-1, 1] : [1]) feather(0, 30, 90 + s * (30 - i * 9.5), 47 + i * 2.4, 6, .86 + i * .045);
+  for (const side of [-1, 1]) {
+    x.save(); x.scale(side, 1);
+    // Long feathers from the wing tip to the body, then two shorter rows on top.
+    for (const [rows, scale, width, light] of [[17, 1, 7, .92], [13, .58, 6, .97], [10, .32, 5.4, 1]])
+      for (let i = 0; i < rows; i++) {
+        const t = i / (rows - 1), hand = Math.max(0, 1 - t / .45), arm = Math.min(1, Math.max(0, (t - .3) / .7));
+        const px = mix(mix(50, 60, hand), 9, arm), py = mix(mix(-50, -56, hand), -14, arm);
+        feather(px, py, mix(-58, 80, t ** .82), (mix(60, 40, Math.min(1, t * 1.7)) - 8 * arm) * scale, width, light);
+      }
+    x.fillStyle = '#fff'; x.beginPath(); x.moveTo(2, -26); x.bezierCurveTo(18, -32, 36, -54, 60, -62);
+    x.bezierCurveTo(66, -62, 65, -54, 59, -51); x.bezierCurveTo(42, -42, 28, -14, 8, -2); x.fill(); x.restore();
+  }
+  const body = x.createLinearGradient(-14, 0, 15, 8); body.addColorStop(0, '#fff'); body.addColorStop(.6, gray(.95)); body.addColorStop(1, gray(.74));
+  x.fillStyle = body; x.beginPath(); x.moveTo(-9, -45);
+  x.bezierCurveTo(-9, -57, 7, -58, 8.5, -46); x.bezierCurveTo(9, -36, 15, -28, 15, -10); x.bezierCurveTo(15, 12, 8, 28, 0, 40);
+  x.bezierCurveTo(-8, 28, -15, 12, -15, -10); x.bezierCurveTo(-15, -28, -8, -34, -9, -45); x.fill();
+  x.fillStyle = gray(.7); x.beginPath(); x.moveTo(-8.2, -50); x.quadraticCurveTo(-13, -49, -15.5, -45.5); x.quadraticCurveTo(-12, -45.5, -8.6, -45); x.fill();
+  x.fillStyle = gray(.3); x.beginPath(); x.arc(-3.6, -49.5, 1.15, 0, 7); x.fill();
   return c;
 }
 
@@ -89,21 +114,25 @@ SCENES.push(
       float t=on*(.72+.28*h3(vec3(i,j,4)).x)*ss(1.,1.-PX*k*3.,x);
       return mix(c0+c1*(.25+.45*sc),mix(c2,c3,t),t*(.35+.65*sc));}` },
 
-  { id: 'strokes', name: 'Paint Strokes', tag: 'Color', colors: ['#0d2a42', '#2a6ea0', '#6db7dc', '#eaf6fb'], glow: .05,
+  { id: 'strokes', v: 2, name: 'Paint Strokes', tag: 'Color', colors: ['#0a2338', '#1f6699', '#74bfe0', '#f2fafd'], glow: .05,
     params: [['Stroke size', .4, 2.5, 1], ['Direction', 0, 180, 35], ['Movement', 0, 2, 1]],
     frag: `vec3 scene(vec2 u){
-      float n=cells(1.2);vec3 col=c0;vec2 p=u/(.34*uA)*rot(radians(-uB));
-      for(float l=0.;l<4.;l++){
-        vec2 q=p*(.72+l*.14)+l*7.7+uC*.35*vec2(gn(vec3(p*.22+l*3.,uP*n),n),gn(vec3(p*.22-l*5.,uP*n),n)),i=floor(q);
-        for(float y=-1.;y<2.;y++)for(float x=-2.;x<3.;x++){
-          vec2 o=i+vec2(x,y);vec3 r=h3(vec3(o,70.+l)),s=h3(vec3(o,80.+l));if(s.z<.22)continue;
-          vec2 d=rot((r.z-.5)*.8)*(q-o-.5-(r.xy-.5)*.8);float L=.45+.75*s.x,w=.24+.16*s.y;
-          float e=length(vec2(max(abs(d.x)-L,0.),d.y))-w*(1.+.1*(vn2(d*5.+o*3.)-.5)),aa=PX/(.34*uA)*2.;
-          if(e>aa)continue;
-          float hair=.9+.2*vn2(vec2(d.x*2.5+o.x*9.,d.y*34.)),h=ss(-w,w,d.y);
-          col=mix(col,pal(clamp(.12+.95*s.x*.6+.35*r.x+.12*wav(1.,s.y),0.,1.))*hair*(.72+.36*h)*(1.+.25*exp(-abs(e)*16.)*h),ss(aa,-aa,e));}}
+      float S=.17*uA,aa=PX/S;vec2 p=u*rot(radians(-uB))/S,sd=vec2(-.10,-.16)*rot(radians(-uB));vec3 col=c0;
+      for(float l=0.;l<5.;l++){
+        float sh=0.,m=0.;vec3 k=vec3(0);
+        for(float a=-1.;a<2.;a++){
+          float y=p.y+l*.41+l*31.,j=floor(y)+a;vec3 R=h3(vec3(j,l,70));float P=3.4+2.2*R.x,x=(p.x+R.y*40.+uC*1.1*wav(.5,R.z))/P,i=floor(x);
+          for(float o=-1.;o<2.;o++){
+            vec3 r=h3(vec3(i+o,j,71.+l)),s=h3(vec3(i+o,j,81.+l));if(r.z<.3)continue;
+            vec2 d=vec2((x-i-o-.5)*P,y-j-.5);float th=.3+.12*s.x,L=P*(.24+.13*r.x)-th;
+            float e=length(vec2(max(abs(d.x)-L,0.),d.y))-th;vec2 q=d-sd*1.6;
+            sh=max(sh,ss(.42,-.2,length(vec2(max(abs(q.x)-L,0.),q.y))-th));
+            float g=ss(aa,-aa,e);if(g>0.){float t=.16+.8*r.y+.16*d.x/(L+th);k=pal(clamp(t,0.,1.))*(.93+.13*d.y/th);m=g;}
+          }
+        }
+        col=mix(col*(1.-.55*sh),k,m);
+      }
       return col;}` },
-
   { id: 'tunnel', name: 'Color Tunnel', tag: 'Shapes', colors: ['#03143c', '#0d3f9c', '#1f8a9a', '#8fe6df'], glow: .15,
     params: [['Steps', 2, 14, 6], ['Center left/right', -1, 1, 0], ['Soft edges', 0, 1, .15]],
     frag: `vec3 scene(vec2 u){
@@ -209,36 +238,44 @@ SCENES.push(
       vec3 k=s.x<.3?c1:s.x<.55?c2:c3;
       return c0+(k*v+k*.09)*ss(aa,-aa,d)*(.75+.35*wav(1.,s.z));}` },
 
-  { id: 'rainbow', name: 'Rainbow Edge', tag: 'Color', colors: ['#000000', '#5a1ae0', '#f0c020', '#ffffff'], glow: .2, vignette: 0,
-    params: [['Border size', .05, .8, .24], ['Torn edge', 0, 2, 1], ['Rainbow', 0, 1, 1]],
+  { id: 'rainbow', v: 2, name: 'Rainbow Edge', tag: 'Color', colors: ['#020203', '#5a3ae8', '#ff9a5c', '#ffffff'], glow: .35, vignette: 0,
+    params: [['Border size', .03, .8, .1], ['Waves', 0, 2, .5], ['Rainbow', 0, 1, 1]],
     frag: `vec3 scene(vec2 u){
-      float n=cells(1.5);vec2 e=vec2(EX,EY)-abs(u);float w=uB*(.12*gn(vec3(u*2.2,uP*n),n)+.09*fbm(u*5.,n,4));
-      float d=min(e.x,e.y)+w-uA,t=atan(u.y,u.x)/TAU+uP*cyc(.4)+d*1.4+.12*gn(vec3(u*1.6,uP*n),n);
-      vec3 k=mix(mix(c1,c2,.5+.5*sin(TAU*t)),(.5+.5*cos(TAU*(t+vec3(0.,.33,.67)))),uC);
-      float in_=ss(PX*1.5,-PX*1.5,d);k*=.7+.5*vn2(vec2(d*30.,1.));
-      return c0+k*in_*1.05+k*.22*exp(-max(d,0.)*13.)+c3*.55*exp(-sq(d/.006))*in_;}` },
-
-  { id: 'hills', name: 'Rolling Hills', tag: 'Nature', colors: ['#050a02', '#2c4410', '#5b9bd8', '#c9d45a'], glow: .12,
-    params: [['Flowers', 0, 1, .5], ['Look up/down', -.6, .5, -.25]],
+      float n=cells(1.3),rd=.14,d=box(u,vec2(EX,EY)-uA-rd)-rd+uB*.075*gn(vec3(u*.95,uP*n),n);
+      float t=atan(u.y*EX/EY,u.x)/TAU+uP*cyc(.4)+.05*gn(vec3(u*.9+4.,uP*n),n);
+      vec3 k=.5+.5*cos(TAU*(t+vec3(0.,.36,.68)));k=mix(k*k,vec3(1),.10);k=mix(mix(c1,c2,.5+.5*sin(TAU*t)),k,uC);
+      float in_=ss(-PX,PX,d),w=max(.0045,PX);
+      vec3 col=c0+k*(1.-in_)*(.55*exp(d*11.)+.16*exp(d*4.5))*ss(.0,.7,length(u));
+      col=mix(col,k*(.30+.75*exp(-max(d,0.)*4.5)),in_);
+      return col+mix(k,c3,.65)*1.3*exp(-sq(d/w));}` },
+  { id: 'hills', v: 2, name: 'Rolling Hills', tag: 'Nature', colors: ['#050a02', '#2f5218', '#4f9ae0', '#b9cf52'], glow: .1,
+    params: [['Flowers', 0, 1, .5], ['Look up/down', -.6, .5, -.15]],
     frag: HILLS + `vec3 scene(vec2 u){return meadow(vec2(u.x,u.y+uB),blueSky(u,cells(1.4)),uA);}` },
-
-  { id: 'skywindow', name: 'Heaven and Earth', tag: 'Nature', colors: ['#050a02', '#2c4410', '#2f7fd8', '#c9d45a'], glow: .2,
+  { id: 'skywindow', v: 2, name: 'Heaven and Earth', tag: 'Nature', colors: ['#050a02', '#2f5218', '#3a8be0', '#b9cf52'], glow: .15,
     params: [['Window size', .3, 1.1, .72], ['Tilt', -45, 45, 10], ['Flowers', 0, 1, .4]],
     frag: HILLS + `vec3 scene(vec2 u){
-      vec2 p=(u-vec2(0,.02+.02*wav(1.,0.)))*rot(radians(uB));float d=(length(p/(vec2(1.32,.68)*uA/.72))-1.)*.6;
-      vec3 g=meadow(vec2(u.x,u.y-.75),c0,uC)*(1.-.45*exp(-max(d,0.)*5.));
-      return mix(g,blueSky(vec2(-p.x,p.y)*1.25,cells(1.5))*1.08,ss(PX,-PX,d))+vec3(.9,.97,1.)*.5*exp(-sq(d/.008));}` },
-
-  { id: 'foil', name: 'Dark Foil', tag: 'Color', colors: ['#010204', '#0a1c38', '#3f78c8', '#eaf3ff'], glow: .35,
-    params: [['Fold size', .4, 2.5, 1], ['Shine', .2, 2, 1], ['Movement', 0, 2, 1]],
-    frag: `float hf(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){float v=vn2(p);s+=a*abs(v*2.-1.);p=mat2(1.2,1.,-1.,1.2)*p+vec2(5.2,1.3);a*=.42;}return s;}
+      vec2 p=(u-vec2(0,.02*wav(1.,0.)))*rot(radians(uB)),b=vec2(1.3,.68)*uA/.72,q=u-vec2(.02,-.07);q=(q-vec2(0,.02*wav(1.,0.)))*rot(radians(uB));
+      float a=length(p/b),d=a*(a-1.)/max(length(p/b/b),1e-3),A=length(q/b),sh=A*(A-1.)/max(length(q/b/b),1e-3);
+      vec3 g=meadow(vec2(u.x,u.y-1.3),c1,uC)*(1.-.6*ss(.22,-.05,sh));
+      vec3 s=blueSky(vec2(-p.x,p.y)*1.15,cells(1.4))*(1.-.28*ss(-.16,0.,d));
+      return mix(g,s,ss(PX,-PX,d))+vec3(1)*.75*ss(.006+PX,.006-PX,abs(d));}` },
+  { id: 'foil', v: 2, name: 'Dark Crystal', tag: 'Color', colors: ['#02050c', '#0d2a5c', '#4a86d8', '#eef5ff'], glow: .3,
+    params: [['Crystal size', .4, 2.5, 1], ['Shine', .2, 2, 1], ['Movement', 0, 2, 1]],
+    frag: `vec2 st(vec2 g){vec3 r=h3(vec3(g,31)),q=h3(vec3(g,32));return g+.12+.76*r.xy+uC*.06*vec2(wav(1.,q.x),wav(1.,q.y));}
       vec3 scene(vec2 u){
-        float n=cells(1.2);vec2 p=u*1.5/uA+uSeed+uC*.16*vec2(gn(vec3(u*.6,uP*n),n),gn(vec3(u*.6+7.,uP*n),n));float e=.012;
-        vec2 g=vec2(hf(p+vec2(e,0))-hf(p-vec2(e,0)),hf(p+vec2(0,e))-hf(p-vec2(0,e)))/(2.*e);
-        float a=g.x*1.15+g.y*.9+.9*sin(TAU*uP*cyc(.6)+u.x*.8),b=g.y*1.35-g.x*.7+1.7+.8*sin(TAU*uP*cyc(.6)+1.+u.y);
-        float s=pow(.5+.5*sin(a*1.5),9.),t=pow(.5+.5*sin(b*1.7),18.);
-        return c0+c1*(.1+.45*sq(.5+.5*sin(a*.7+b*.4)))+(c2*s*s*.6+c3*t*t*.9)*uB;}` },
-
+        // Cells with straight edges; every cell is cut into facets that lean towards its borders.
+        float n=cells(1.2),S=1.9/uA;vec2 p=u*S+3.7,i=floor(p),mg=vec2(0),mr=vec2(0);float md=9.;
+        for(float y=-1.;y<2.;y++)for(float x=-1.;x<2.;x++){vec2 g=i+vec2(x,y),r=st(g)-p;float d=dot(r,r);if(d<md){md=d;mr=r;mg=g;}}
+        float a=9.,b=9.;vec2 e=vec2(0),id=vec2(0);
+        for(float y=-2.;y<3.;y++)for(float x=-2.;x<3.;x++){if(x==0.&&y==0.)continue;vec2 g=mg+vec2(x,y),r=st(g)-p,k=normalize(r-mr);float d=dot(.5*(mr+r),k);
+          if(d<a){b=a;a=d;e=k;id=g;}else b=min(b,d);}
+        vec3 h=h3(vec3(mg*7.+id,35)),c=h3(vec3(mg,36));float A=TAU*(uP*cyc(.5)+.12*u.x),in_=1.-a/(length(mr)+a);
+        vec3 N=normalize(vec3(e*(.55+.35*h.x)+(c.xy-.5)*.7,1.)),L=normalize(vec3(-.5+.35*cos(A),.75,.55+.2*sin(A)));
+        float d=max(dot(N,L),0.),sw=.5+.5*gn(vec3(u*.8,uP*n),n),s=ss(.86,1.,d)*ss(.25,.75,sw),w=PX*S;
+        float ed=ss(w*1.6,0.,a)*.7+ss(w*1.4,0.,(b-a)*.6)*.12;
+        vec3 col=c0+c1*(.10+.85*d*d)*(.55+.75*sw)*(.7+.5*in_);
+        col+=uB*(c2*.55*s*(.55+.6*in_)+c3*.75*s*s*ss(.55,1.,h.y)*in_);
+        return col+uB*ed*mix(c2,c3,.4)*(.08+.55*d*sw);}` },
   { id: 'water', name: 'Living Water', tag: 'Nature', colors: ['#02050f', '#1c3a66', '#8fa6c8', '#fff4ec'], glow: .35,
     params: [['Wave size', .4, 2.5, 1], ['Shine', .2, 2, 1], ['Roughness', 0, 1, .5]],
     frag: `float hw(vec2 p,float n){vec2 w=vec2(gn(vec3(p*.7,uP*n),n),gn(vec3(p*.7+5.,uP*n),n));p+=w*.8;
@@ -282,16 +319,27 @@ SCENES.push(
         col=mix(col,mix(c1,c2,.6)*li*(.35+1.1*s),e);}
       return col;}` },
 
-  { id: 'split', name: 'The Rocks Split', tag: 'Cross', colors: ['#030201', '#4a3018', '#c99a62', '#fff8ec'], glow: .75,
+  { id: 'split', v: 2, name: 'The Rocks Split', tag: 'Cross', colors: ['#050302', '#4a3018', '#d9a566', '#fff6e6'], glow: .6,
     params: [['Opening', .02, .5, .12], ['Crack shape', 0, 2, 1], ['Light on stone', 0, 2, 1]],
-    frag: ROCK + `vec3 scene(vec2 u){
-      float x0=uB*(.22*(vn2(vec2(u.y*1.4,3.))-.5)+.2*(vn2(vec2(u.y*4.,5.))-.5)+.07*(vn2(vec2(u.y*13.,7.))-.5)+.025*(vn2(vec2(u.y*40.,9.))-.5)),s=u.x>x0?1.:-1.;
-      float w=uA*(.55+.9*vn2(vec2(u.y*2.1,11.+s)))*(1.+.06*wav(1.,0.)),d=abs(u.x-x0)-w,n=cells(1.5);
-      float br=(1.+.12*wav(1.,.1))*(.8+.5*gn(vec3(u.y*1.2,2.,uP*n),n)+.2),k=rock(u*1.1+s*4.,vec2(-s,.25));
-      float bed=.75+.35*vn2(vec2(u.x*.8+s*3.,u.y*5.+2.*vn2(u*1.5)));
-      vec3 col=(c1*.07+uC*(c2*exp(-max(d,0.)*2.1)*.95+c3*exp(-max(d,0.)*13.)*.8)*br)*k*k*2.5*bed;
-      return mix(col,c3*1.6*br,ss(PX*1.5,-PX*3.,d))+c2*.13*uC*exp(-max(d,0.)*1.5)*br;}` },
-
+    frag: `float rg(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){float g=gn(vec3(p,3.),9.);s+=a*(i<2?abs(g)*1.4:g*.8);p=mat2(1.7,1.1,-1.1,1.7)*p+4.1;a*=.52;}return s;}
+      vec3 scene(vec2 u){
+        // Stones are cells; left and right ones are pushed apart, the light stands behind them.
+        float n=cells(1.4),br=1.+.05*wav(1.,0.)+.05*wav(2.,.3);vec2 p=u*vec2(1.25,1.);
+        p+=uB*(.10*vec2(vn2(p*2.3)-.5,vn2(p*2.3+7.)-.5)+.05*vec2(vn2(p*7.)-.5,vn2(p*7.+3.)-.5)+.018*vec2(vn2(p*24.)-.5,vn2(p*24.+5.)-.5));
+        p.x-=p.x/sqrt(p.x*p.x+.12)*uA*.2;
+        vec2 i=floor(p),f=p-i,mg,mr;float md=9.;
+        for(float y=-1.;y<2.;y++)for(float x=-1.;x<2.;x++){vec2 g=vec2(x,y),r=g+.22+.56*h3(vec3(i+g,31)).xy-f;float d=dot(r,r);if(d<md){md=d;mr=r;mg=g;}}
+        float dM=9.,dm=9.,S=step(0.,i.x+mg.x);vec2 bd=vec2(0);
+        for(float y=-2.;y<3.;y++)for(float x=-2.;x<3.;x++){vec2 g=mg+vec2(x,y);if(x==0.&&y==0.)continue;
+          vec2 r=g+.22+.56*h3(vec3(i+g,31)).xy-f,e=normalize(r-mr);float d=dot(.5*(mr+r),e);
+          if(step(0.,i.x+g.x)!=S)dM=min(dM,d);else if(d<dm){dm=d;bd=e;}}
+        vec3 h=h3(vec3(i+mg,33));float ax=abs(u.x),fall=exp(-ax*1.5),wM=uA*(.55+.35*vn2(vec2(u.y*1.7,3.))),gap=dM-wM,g2=dm-.012-.03*fall*h.y;
+        float e=.012;vec2 q=u*vec2(1.5,1.9)+h.xy*30.;float b=rg(q);vec2 gr=vec2(rg(q+vec2(e,0))-b,rg(q+vec2(0,e))-b)/e;
+        vec3 N=normalize(vec3((h.xy-.5)*1.5-gr*.40+bd*1.3*exp(-max(g2,0.)*16.),1.)),L=normalize(vec3(-u.x*1.3-sign(u.x)*.25,.12-u.y*.15,.42));
+        float dif=max(dot(N,L),0.);
+        vec3 col=c0+uC*br*(mix(c1,c2,dif)*dif*dif*(1.5*fall+.04)*(.75+.5*b)+c2*(1.1*exp(-max(gap,0.)*11.)+.25*exp(-max(gap,0.)*3.5))*(.35+dif));
+        col=mix(col,c0*.4+c2*fall*fall*fall*2.4*br*uC,ss(.012,-.006,g2));
+        return mix(col,c3*1.7*br,ss(.008,-.012,gap))+c2*.10*uC*br*exp(-ax*2.2);}` },
   { id: 'sparkcross', name: 'Cross of Sparks', tag: 'Cross', colors: ['#020101', '#2a1204', '#e8923a', '#fff0c8'], glow: .6, count: 1500,
     params: [['Cross size', .4, 1, .74], ['Thickness', .06, .3, .15], ['Drift', 0, 2, 1]],
     frag: `vec3 scene(vec2 u){float n=cells(1.5),d=max(crossSd(u,uA,uB),0.);return c0+c1*(.6+gn(vec3(u*1.2,uP*n),n))*exp(-d*2.6);}`,
@@ -302,32 +350,38 @@ SCENES.push(
       col=mix(c2,c3,s.y*s.y)*mix(.25,1.5,pow(s.x,3.))*(.6+.4*wav(3.,s.y))*mix(1.,e*1.3,max(sp,.55));
       shp=vec3(3,0,0);quad(p,vec2(1,0),vec2(mix(.006,.022,pow(q.z,5.))),c);}` },
 
-  { id: 'crown', name: 'Crown of Light', tag: 'Cross', colors: ['#030201', '#3a2004', '#e8a83a', '#fff4d0'], glow: .75,
+  { id: 'crown', v: 2, name: 'Crown of Light', tag: 'Cross', colors: ['#040201', '#3a2004', '#e8a83a', '#fff4d0'], glow: .5,
     params: [['Size', .4, 1.4, .95], ['Line width', .3, 3, 1], ['Light rays', 0, 2, .8]],
     frag: `float seg(vec2 p,vec2 a,vec2 b){vec2 q=p-a,d=b-a;return length(q-d*clamp(dot(q,d)/dot(d,d),0.,1.));}
+      float hside(vec2 p,vec2 a,vec2 b){return (p.y-a.y)*(b.x-a.x)-(p.x-a.x)*(b.y-a.y);}
       vec3 scene(vec2 u){
-        vec2 p=(u-vec2(0,.02))/uA;p.x=abs(p.x);float n=cells(1.5);
-        vec2 a=vec2(0,.52),b=vec2(.17,.08),c=vec2(.36,.42),d=vec2(.47,.04),e=vec2(.7,.3),f=vec2(.52,-.36);
-        float cy=.09*(1.-sq(p.x/.52)),k=min(min(seg(p,a,b),seg(p,b,c)),min(seg(p,c,d),min(seg(p,d,e),seg(p,e,f))));
-        if(p.x<.52)k=min(k,min(abs(p.y+.36+cy),abs(p.y+.24+cy*1.05)));
-        float g=min(min(length(p-a-vec2(0,.05)),length(p-c-vec2(.01,.05))),length(p-e-vec2(.03,.045)))-.035;
-        k=min(k,abs(g))*uA;float w=max(.0055*uB,PX),li=.65+.35*sin(p.x*2.6+p.y*3.-TAU*uP*cyc(1.));
-        float r=length(u),t=atan(u.x,u.y),ry=max(0.,.4+gn(vec3(vec2(sin(t),cos(t))*3.6,uP*n),n));
-        return c0+c1*(.5*exp(-r*1.3)+uC*ry*exp(-r*1.)*.8)+li*(c3*1.5*exp(-k*k/(w*w))+c2*(.5*exp(-k*24.)+.16*exp(-k*6.)))+c2*ss(PX,-PX,g*uA)*.8*li;}` },
-
-  { id: 'dove', name: 'The Dove', tag: 'Cross', colors: ['#2a0a2e', '#b5451c', '#e8a878', '#ffffff'], glow: .45,
+        // Drawn flat, then bent around a cylinder, so every line meets exactly.
+        vec2 p=(u+vec2(0,.02))/uA,o=vec2(abs(p.x),p.y);p.y+=.085*(1.-sq(p.x/.62));p.x=abs(p.x);float n=cells(1.4);
+        vec2 A=vec2(0,.5),B=vec2(.165,.1),C=vec2(.33,.42),D=vec2(.46,.06),E=vec2(.64,.36),F=vec2(.5,-.3),H=vec2(.5276,-.18);
+        float k=min(min(seg(p,A,B),seg(p,B,C)),min(seg(p,C,D),min(seg(p,D,E),seg(p,E,F))));
+        k=min(k,min(seg(p,F,vec2(0,-.3)),seg(p,H,vec2(0,-.18))));
+        float g=min(min(length(o-vec2(0,.468)),length(o-vec2(.332,.412))),length(o-vec2(.652,.420)))-.03;
+        float top=p.x<B.x?hside(p,A,B):p.x<C.x?hside(p,B,C):p.x<D.x?hside(p,C,D):hside(p,D,E),in_=step(top,0.)*step(-.3,p.y)*step(hside(p,E,F),0.);
+        vec2 j=abs(vec2(p.x<.12?p.x:p.x<.33?p.x-.22:p.x-.42,p.y+.24));float gem=(j.x*.9+j.y-.034)*.74;
+        k*=uA;float w=max(.0052*uB,PX*.9),li=.82+.18*sin(p.x*2.2+p.y*2.-TAU*uP*cyc(.7)),r=length(u),t=atan(u.x,u.y);
+        float ry=ss(.1,1.1,.45+.8*gn(vec3(vec2(sin(t),cos(t))*2.4,uP*n),n)+.3*gn(vec3(vec2(sin(t),cos(t))*7.,uP*n),n));
+        vec3 col=c0+c1*(.42*exp(-r*1.5)+uC*ry*.75*exp(-r*1.1)*ss(.1,.8,r));
+        col+=in_*mix(c1,c2,.35)*(.10+.32*ss(.5,-.3,p.y));
+        float so=max(ss(PX,-PX,g*uA),ss(PX,-PX,gem*uA));
+        return col+li*(c3*1.35*max(ss(w+PX,w-PX,k),so)+c2*(.42*exp(-k*30.)+.12*exp(-k*7.)+.3*exp(-max(min(g,gem),0.)*uA*34.)));}` },
+  { id: 'dove', v: 2, name: 'The Dove', tag: 'Cross', colors: ['#2b0d2c', '#b8482a', '#efbd96', '#ffffff'], glow: .3,
     tex: () => [paintDove()],
     params: [['Dove size', .3, 1.4, .8], ['Circle size', .2, 1.4, .85], ['Wing movement', 0, 2, 1]],
     frag: `vec3 scene(vec2 u){
-      float n=cells(1.4),r=length(u),R=uB*(1.+.05*wav(1.,0.)),w=gn(vec3(u*1.1,uP*n),n);
-      float x=(r-R)/.42+w*.35;vec3 col=mix(c0,c1,ss(-1.,.05,x));col=mix(col,c2,ss(0.,1.15,x));col*=1.+.12*w;
-      vec2 p=(u-vec2(.0,.03*wav(1.,.25)))/uA;p*=rot(.12*wav(1.,.1)*uC*.5);
-      p.y/=1.+uC*.07*wav(1.,.5)*ss(.0,.5,abs(p.y));p.x+=uC*.03*wav(1.,.7)*p.y;
-      vec2 q=p/1.18*.5+.5;float ld=log2(max(1.,1024.*PX/uA/1.18*.5));
-      float s=q.x<.01||q.y<.01||q.x>.99||q.y>.99?0.:1.,a=s*textureLod(uT,q,ld).r,g=s*(textureLod(uT,q,4.5).r+textureLod(uT,q,6.).r)*.5;
-      float sh=.84+.16*ss(-.5,.6,p.y)+.1*w;
-      return mix(col+c3*g*.35,c3*sh,ss(.3,.7,a))+c3*.1*exp(-r*3.);}` },
-
+      float n=cells(1.2),r=length(u),R=uB*(1.+.02*wav(1.,0.)),x=(r-R)/.5;
+      vec3 col=mix(c0,c1,ss(-1.35,.0,x));col=mix(col,c2,ss(-.1,1.3,x));col*=1.+.07*gn(vec3(u*.8,uP*n),n);
+      vec2 p=(u-vec2(0.,.02+.02*wav(1.,.25)))/uA;float X=abs(p.x);
+      p.y-=uC*.085*wav(1.,.5)*X*X;p.x/=1.+uC*.03*wav(1.,.75);
+      vec2 q=p*.54+.5;float ld=log2(max(1.,2048.*PX/uA*.54));
+      float s=q.x<.005||q.y<.005||q.x>.995||q.y>.995?0.:1.;vec4 t=textureLod(uT,q,ld)*s;
+      vec2 v=ss(.5,.2,abs(q.x-.5))*vec2(ss(.5,.2,abs(q.y-.5)));float g=v.x*(textureLod(uT,q,5.5).a+textureLod(uT,q,7.).a)*.5,L=t.r/max(t.a,.01);
+      col+=c3*g*.22;col=mix(col,mix(c1*.5+c2*.3,c3*.93,ss(.30,.98,L)),t.a);col=mix(col,c0,t.a*ss(.34,.30,L));
+      return col;}` },
   { id: 'aura', name: 'Spirit Halo', tag: 'Light', colors: ['#000000', '#1c4fe0', '#ff8a2c', '#ffffff'], glow: .3, vignette: 0,
     params: [['Dark space', .5, 1.25, 1.02], ['Color split', 0, 2, 1], ['Movement', 0, 2, 1]],
     frag: `vec3 scene(vec2 u){
@@ -408,14 +462,20 @@ SCENES.push(
       float n=cells(1.6),x=(u.x+u.y*uC)/uA,y=u.y*.16,v=.42+.9*gn(vec3(x*1.5,y,uP*n),n)+.45*gn(vec3(x*3.4+5.,y*1.5,uP*n),n)+.12*gn(vec3(x*8.,y*2.,uP*n),n);
       v=clamp(.45+(v-.45)*uB,0.,1.);return pal(v*v*(1.15-.2*u.y))*(.35+.8*v);}` },
 
-  { id: 'oil', name: 'Oil Paint', tag: 'Color', colors: ['#04120c', '#0f4a3a', '#1c4fa0', '#d9401c'], glow: .05,
-    params: [['Swirl', 0, 2, 1], ['Paint size', .4, 2.5, 1], ['Brush lines', 0, 2, 1]],
-    frag: `vec3 scene(vec2 u){
-      float n=cells(1.1);vec2 p=u*.8/uB+uSeed;vec2 q=vec2(fbm(p,n,4),fbm(p+5.2,n,4)),r=vec2(fbm(p+uA*2.6*q+1.7,n,4),fbm(p+uA*2.6*q+8.3,n,4));
-      float f=fbm(p+uA*2.4*r,n,6),h=vn2(vec2(f*26.+r.x*9.,q.y*20.+r.y*22.)),t=clamp(.5+f*1.1+r.x*.7,0.,1.);
-      vec3 c=mix(c0,c1,ss(.1,.45,t));c=mix(c,c2,ss(.45,.68,t+.4*q.x));c=mix(c,c3,ss(.62,.86,t+.55*r.y));c=mix(c,vec3(.85,.7,.3),.55*ss(.2,.42,r.y-.2*q.y));
-      return c*(.72+uC*.42*(h-.35)+.5*max(0.,f+.2))*1.25;}` },
-
+  { id: 'oil', v: 2, name: 'Flowing Layers', tag: 'Color', colors: ['#061a30', '#0d5276', '#4fb3bd', '#f6efdf'], glow: .05,
+    params: [['Swirl', 0, 2, 1], ['Pattern size', .4, 2.5, 1], ['Shadow', 0, 2, 1]],
+    frag: `float fl(vec2 p,float n){
+        vec2 q=vec2(gn(vec3(p,uP*n),n),gn(vec3(p+5.2,uP*n),n));
+        return gn(vec3(p*.85+uA*.9*q+1.7,uP*n),n)+.42*q.x;}
+      vec3 scene(vec2 u){
+        // Like cut paper: every layer has one color, a clean edge and drops a soft shadow on the next.
+        float n=cells(1.1),e=.01,N=12.;vec2 p=u*vec2(.55,.8)*rot(.5)/uB+uSeed*1.3;float f=fl(p,n);vec2 g=vec2(fl(p+vec2(e,0),n)-f,fl(p+vec2(0,e),n)-f)/e;
+        float t=(.5+1.15*f)*N,i=floor(t),x=t-i,G=max(length(g)*1.15*N*.68/uB,1.2),up=(1.-x)/G,lo=x/G,aa=PX*1.2;
+        float sd=.5+.5*dot(normalize(g+1e-4),normalize(vec2(-.45,.9)));
+        vec3 a=pal(clamp((i+.3)/N,0.,1.)),b=pal(clamp((i-.7)/N,0.,1.));
+        a*=1.-uC*(.16+.40*sd)*exp(-up*17.)-uC*.16*exp(-up*70.);a*=1.+.10*exp(-lo*30.)*(1.-sd);
+        b*=1.-uC*(.16+.40*sd)-uC*.16;
+        return mix(b,a,ss(0.,aa,lo+aa*.5));}` },
   { id: 'flowers', name: 'Flowers', tag: 'Nature', colors: ['#040608', '#1f5a2c', '#e23a1c', '#fff2ea'], glow: .2,
     params: [['Flower size', .5, 1.8, 1], ['Blur', 0, 2, .8], ['Wind', 0, 2, 1]],
     frag: `vec3 scene(vec2 u){

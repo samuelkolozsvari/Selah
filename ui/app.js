@@ -8,7 +8,7 @@ const sceneOf = id => SCENES.find(s => s.id === id);
 // Settings kept when you switch to another visual.
 const SHARED = { dur: 20, format: 'hd', title: '', titleSize: .12, titleY: .5, titleFont: 'Avenir Next' };
 const defaults = sc => ({
-  scene: sc.id, colors: [...sc.colors], p: (sc.params || []).map(p => p[3]), amount: sc.amount ?? 1, seed: 1,
+  scene: sc.id, v: sc.v ?? 1, colors: [...sc.colors], p: (sc.params || []).map(p => p[3]), amount: sc.amount ?? 1, seed: 1,
   speed: 1, zoom: 1, bright: 1, glow: sc.glow, vignette: sc.vignette ?? .35, grain: .12,
   text: sc.text || '', words: sc.words || '', font: sc.font || '', image: '', flow: 'auto', style: 'code', moves: [], ...SHARED,
 });
@@ -18,6 +18,8 @@ const loopLength = d => d.dur / d.speed;
 function restore(raw) {
   const sc = raw && sceneOf(raw.scene); if (!sc) return null;
   const d = defaults(sc);
+  // A visual that was redrawn since then starts with its new colors and shape.
+  if ((raw.v ?? 1) !== d.v) raw = { ...raw, v: d.v, colors: 0, p: 0, glow: d.glow, vignette: d.vignette };
   for (const k in d) if (typeof raw[k] === typeof d[k] && !Array.isArray(d[k]) && (typeof d[k] !== 'number' || isFinite(raw[k]))) d[k] = raw[k];
   if (Array.isArray(raw.p)) d.p = d.p.map((v, i) => isFinite(raw.p[i]) && raw.p[i] !== null ? +raw.p[i] : v);
   if (Array.isArray(raw.colors)) d.colors = d.colors.map((c, i) => /^#[0-9a-f]{6}$/i.test(raw.colors[i]) ? raw.colors[i] : c);

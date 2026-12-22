@@ -118,7 +118,7 @@ void part(float id,vec2 c){
   col=c3*mix(.12,.7,q.z)*ss(0.,.1,l);shp=vec3(0,.8,0);quad(p,vec2(1,0),vec2(s),c);
 }`;
 
-// Shared by both mountain scenes. Camera is static; light, sky and snow move.
+// Mountain landscape. Camera is static; light, sky and snow move.
 const TERRAIN = `
 float hgt(vec2 p,int o){
   float a=.5,s=0.;vec2 q=p*1.3+uSeed*3.1;
@@ -128,12 +128,15 @@ float hgt(vec2 p,int o){
 }
 // Returns distance, or -1 for sky.
 float hit(vec3 ro,vec3 rd){
-  float t=.8;
+  float t=.8,l=.8;
   if(rd.y>.42)return -1.;
   for(int i=0;i<90;i++){
     vec3 p=ro+rd*t;float d=p.y-hgt(p.xz,5);
-    if(d<.0012*t)return t;
-    t+=max(.006*t,d*.45);
+    if(d<.0012*t){ // halve the last step until the surface is exact, or slopes show steps
+      float a=l,b=t;for(int k=0;k<6;k++){float m=(a+b)*.5;vec3 q=ro+rd*m;if(q.y>hgt(q.xz,5))a=m;else b=m;}
+      return b;
+    }
+    l=t;t+=max(.006*t,d*.45);
     if(t>9.)break;
   }
   return -1.;
@@ -460,52 +463,54 @@ const SCENES = [
       vec3 h=vec3(r-.80,r-.83,r-.86)/.045;col+=exp(-h*h)*.012*(.6+.4*sin(atan(q.y,q.x)*3.));
       return col;}` },
 
-  { id: 'bethlehem', name: 'Bethlehem Night', tag: 'Nature', colors: ['#050818', '#16244f', '#3f93a8', '#eaf6ff'], glow: .3, count: 260, part: SNOW,
-    params: [['Mountain', .2, 1.6, .6], ['Star position', -1.5, 1.5, .55], ['Star size', .3, 2.5, 1]],
-    frag: TERRAIN.replace('vec2(uB,3.1)', 'vec2(-.1,3.1)') + `vec3 scene(vec2 u){
-      vec2 q=u-vec2(uB,.42);float r=length(q),z=uC*(1.+.08*wav(3.,0.)+.05*wav(7.,.4)),n=cells(1.4);
-      float cl=.5+fbm(vec2(u.x*.7,u.y*2.1+u.x*.3),n,5);
-      vec3 col=mix(c2*.4,c0,ss(-.3,.62,u.y+(cl-.5)*.5))+c1*cl*cl*1.1*ss(-.2,.7,u.y)+c3*stars(u,.09)*ss(0.,.7,u.y)*.5;
-      vec3 rd=normalize(vec3(u.x,u.y+.34,2.3)),ro=vec3(0,.34,-.6);float t=hit(ro,rd);
-      if(t>0.){
-        vec3 p=ro+rd*t,N=nrm(p,t),L=normalize(vec3(uB*1.6,1.7,2.4)-p);
-        float dif=max(0.,dot(N,L)),sn=ss(.55,.85,N.y+.12*(vn2(p.xz*30.)-.5));
-        vec3 alb=mix(c1*.32,mix(c2,c3,.45),sn);
-        vec3 g=alb*(dif*dif*.34+.012+.035*max(0.,N.y));
-        col=mix(g,mix(c1,c2,.55)*.3,1.-exp(-max(0.,t-2.2)*.2));
-      }else{
-        q=rot(.62)*q;
-        for(int i=0;i<2;i++){float l=i==0?1.15:.5;col+=c3*.0016*z/(abs(q.y)*2.6+.0032)*exp(-abs(q.x)/(l*.32*z));q=q.yx;}
-        col+=c3*.0016*z*z/(r*r+.0005)*exp(-r*4.);
-      }
-      float ms=.5+fbm(vec2(u.x*.9,u.y*3.),n,3);col+=c2*.16*ms*exp(-sq((u.y+.3)*4.));
-      return col+c3*(.13*exp(-r*5./z)+.03*exp(-r*1.7));}` },
-
-  { id: 'frost', name: 'Frost', tag: 'Nature', colors: ['#1a1a5c', '#4a5fd0', '#b06ab8', '#ffe4ea'], glow: .2,
-    params: [['Crystal size', .4, 2.5, 1], ['Relief', .2, 2, 1]],
-    frag: `float fea(vec2 p,float sd){
-        vec2 i=floor(p),f=p-i;float best=0.;
-        for(float y=-1.;y<2.;y++)for(float x=-1.;x<2.;x++){
-          vec2 g=vec2(x,y);vec3 r=h3(vec3(i+g,sd)),q=h3(vec3(i+g,sd+1.));
-          vec2 l=rot(r.z*TAU)*(f-g-r.xy);l.y+=.22*l.x*l.x*(q.x-.5)*4.;
-          float a=l.x+.5,b=abs(l.y),wd=.42*ss(-.05,.25,a)*ss(1.15,.35,a);
-          wd=max(wd,1e-4);float env=ss(wd,wd*.25,b)*step(0.,a);
-          float br=(a*1.-b*1.25)*15.+q.y*9.+.6*sin(b*22.+q.z*6.);
-          float ba=pow(.5+.5*sin(br*2.2),1.6),sp=exp(-b*46.);
-          float fine=.5+.5*sin((b*2.+a)*70.+sin(br*2.2)*2.);
-          best=max(best,env*(.3+.5*ba+.14*fine*ba+.4*sp)*(.55+.45*q.x));
-        }
-        return best;}
-      float H(vec2 p){return fea(p*1.15,10.)*1.+fea(p*2.3+5.,20.)*.55+fea(p*4.9+9.,30.)*.3;}
+  { id: 'bethlehem', v: 2, name: 'Bethlehem Night', tag: 'Nature', colors: ['#040716', '#152a5c', '#4d86a8', '#fff3dc'], glow: .35,
+    params: [['Hills', .2, 1.6, .7], ['Star position', -1.5, 1.5, .35], ['Star size', .3, 2.5, 1]],
+    frag: `float hill(float x,float j){x+=j*3.7+uSeed;return -.30-.19*j+uA*(.13*sin(x*(1.05+j*.12)+j*1.9)+.05*sin(x*2.3+j*4.1)+.012*sin(x*6.1+j));}
       vec3 scene(vec2 u){
-        float n=cells(1.6);vec2 p=u/uA+.06*vec2(vn2(u*3.),vn2(u*3.+7.));
-        float e=max(PX*1.2,.003)/uA,h=H(p);vec2 g=vec2(H(p+vec2(e,0))-h,H(p+vec2(0,e))-h)/e*.085*uB;
-        vec3 N=normalize(vec3(-g,1.));
-        float base=.46+.95*gn(vec3(u*.62+N.xy*.38,uP*n),n)+.3*gn(vec3(u*1.4+4.,uP*n),n);
-        vec2 l=normalize(orb(1.,.1)+vec2(.4,.8));
-        float li=.5+.5*dot(N.xy,l)*1.5,sp=pow(clamp(dot(N,normalize(vec3(l,.9))),0.,1.),14.);
-        return pal(base+(h-.75)*.24)*(.35+li*.95)+c3*sp*.34*ss(.2,.9,base);}` },
-
+        float X=uB,n=cells(1.2),z=uC*(1.+.05*wav(2.,0.)+.03*wav(5.,.4));vec2 q=u-vec2(X,.42);float r=length(q);
+        vec3 col=mix(c2*.42,c1*.62,ss(-.35,.25,u.y));col=mix(col,c0,ss(.05,1.05,u.y));
+        col+=c1*.22*ss(.35,.9,.5+fbm(u*rot(.5)*vec2(.6,1.5),n,5))*ss(-.1,.6,u.y)+c3*stars(u,.075)*ss(-.1,.6,u.y)*.55;
+        // The star: a small core, a slim cross of light and a long beam down to the town.
+        vec2 a=abs(q);float w=max(.0016,PX*.6);
+        col+=c3*(1.5*exp(-r*r/(.00055*z*z))+.26*exp(-r*9./z)+.07*exp(-r*2.8/z));
+        col+=c3*(1.1*exp(-a.x*a.x/(w*w)*.5)*exp(-a.y*(q.y<0.?2.1:5.)/z)+.8*exp(-a.y*a.y/(w*w)*.5)*exp(-a.x*6./z));
+        vec2 g=abs(q*rot(.7854));col+=c3*.4*(exp(-g.x*g.x/(w*w)*.5)*exp(-g.y*16./z)+exp(-g.y*g.y/(w*w)*.5)*exp(-g.x*16./z));
+        if(q.y<0.)col+=c3*.075*z*exp(-sq(q.x/(.018+.085*-q.y)))*exp(q.y*.9);
+        for(float j=0.;j<4.;j++){
+          float h=hill(u.x,j),d=h-u.y;vec3 k=mix(mix(c1,c2,.30)*.40,c0*.55,j/3.),win=vec3(0);
+          if(j<1.){ // the town, dark against the bright horizon
+            float T=9.;
+            for(float l=0.;l<2.;l++){float W=.074-.012*l,i=floor((u.x-X)/W+l*.5),x=(i+.5-l*.5)*W;vec3 s=h3(vec3(i,l,5)),t=h3(vec3(i,l,6));if(abs(x)>.5)continue;
+              float f=1.-abs(x)/.75,H=hill(X+x,0.)+(.03+.085*s.x*s.x+.02*l)*f+.012,hw=W*(.36+.14*s.z);vec2 p=vec2(u.x-X-x,u.y-H);
+              float b=max(abs(p.x)-hw,p.y);if(t.x>.66)b=min(b,length(p*vec2(1.,.92))-hw*.74);if(t.x<.13)b=min(b,max(abs(p.x)-hw*.42,p.y-.075*f));
+              d=max(d,-b);T=min(T,b);
+              vec2 v=abs(p-vec2((t.y-.5)*hw,-.022-.012*t.z))-vec2(.0042,.0068);win+=step(.35,s.y)*ss(PX,-PX,max(v.x,v.y))*(.8+.2*wav(2.,t.y))+step(.35,s.y)*.10*exp(-length(p-vec2((t.y-.5)*hw,-.022-.012*t.z))*55.);}
+            k=mix(k,c0*.55+c1*.12,ss(PX,-PX,max(T,hill(u.x,0.)-u.y-.03)));}
+          k+=c2*.10*exp(-max(h-u.y,0.)*7.)*exp(-sq((u.x-X)*.9))*(1.2-j*.25)+mix(c1,c2,.4)*.05*ss(.0,.35,h-u.y)*(1.-j*.3);
+          col=mix(col,k+win*vec3(1.,.62,.24)*1.5,ss(-PX,PX,d));}
+        return col;}` },
+  { id: 'frost', v: 2, name: 'Frost', tag: 'Nature', colors: ['#081028', '#1d3b7c', '#7f8fd0', '#f2f7ff'], glow: .35,
+    params: [['Crystal size', .4, 2.5, 1], ['Frost light', .2, 2, 1]],
+    frag: `// One ice fern along +x: a stem, side branches at 60 degrees and small needles on those.
+      float fern(vec2 p,float L,vec3 r){
+        p.y+=(r.x-.5)*1.5*p.x*p.x/L;float a=p.x,y=abs(p.y);if(a<0.||a>L||y>L*.5)return 0.;
+        float px=PX*.75,sp=.062*L,sd=p.y>0.?1.:2.,tp=1.-a/L,w=max(.0045*L*tp,px),v=exp(-y*y/(w*w))*ss(0.,.1,tp)*1.2;
+        float t=a-y*.45-.9*y*y/L,i=floor(t/sp),f=(t/sp-i-.5)*sp*.866,ba=(i+.5)*sp;if(t<0.)return v;
+        float l=y*1.155,M=(L-ba)*(.42+.16*h3(vec3(i,sd,r.y*99.)).x)*ss(0.,.16*L,ba+.03*L),q=1.-l/max(M,1e-4);if(q<=0.)return v;
+        float wb=max(.0030*L*q,px);v+=exp(-f*f/(wb*wb))*(.3+.6*q)+.10*q;
+        float s2=.021*L,c=abs(f),t2=l-c*.577,g=(fract(t2/s2)-.5)*s2*.866,m=sp*.40*sqrt(q);
+        float wn=max(.0014*L,px);v+=exp(-g*g/(wn*wn))*ss(m,m*.35,c)*.55*ss(1.,.35,px/s2*2.6);
+        return v;}
+      vec3 scene(vec2 u){
+        float n=cells(1.2),v=0.,ed=max(abs(u.x)/EX,abs(u.y)/EY),gr=.97+.03*wav(1.,0.);
+        vec3 col=pal(.20+.30*gn(vec3(u*.55,uP*n),n)+.28*ss(.1,1.4,length(u*vec2(.62,1.)))+.10*u.y);
+        for(float i=0.;i<32.;i++){
+          vec3 r=h3(vec3(i,1,21)),s=h3(vec3(i,2,21));float k=(i+r.x*.8)/32.*4.,e=floor(k),x=(fract(k)*2.-1.),L=uA*mix(.32,1.02,s.x*s.x)*gr;
+          vec2 o=e<1.?vec2(x*EX,-EY):e<2.?vec2(EX,x*EY):e<3.?vec2(-x*EX,EY):vec2(-EX,-x*EY);float A=1.5708*(e+1.)+(r.z-.5)*1.7;
+          vec2 D=vec2(cos(A),sin(A)),p=u-o+D*.05;p=vec2(dot(p,D),dot(p,vec2(-D.y,D.x)));
+          v=max(v,fern(p,L,s)*(.3+.7*s.z*s.z));}
+        float sh=.8+.35*gn(vec3(u*1.1+5.,uP*n),n);
+        return col*(1.-.25*min(v,1.))+uB*sh*(c3*v*.62+mix(c2,c3,.5)*.16*ss(.62,1.05,ed+.12*fbm(u*2.,n,4)));}` },
   { id: 'ripples', name: 'Ripples', tag: 'Nature', colors: ['#050505', '#3c3c3e', '#a2a2a6', '#f2f2f4'], glow: .15,
     params: [['Rings', .4, 4, 1.4], ['Distortion', 0, 2, .3]],
     frag: `vec3 scene(vec2 u){

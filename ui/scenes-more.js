@@ -198,22 +198,26 @@ SCENES.push(
         vec3 s=sky(vec2(u.x+w*.12*uC*q,q*.8+abs(w)*.42*uC*(.12+q)),n);
         return s*(.62+.42*w*uC)*mix(1.,.38,ss(0.,.75,q))+c3*.1*exp(-q*70.);}` },
 
-  { id: 'thunder', name: 'Rolling Thunder', tag: 'Nature', colors: ['#050a1c', '#1d4a94', '#7fa8d8', '#f4f9ff'], glow: .5,
+  { id: 'thunder', v: 2, name: 'Rolling Thunder', tag: 'Nature', colors: ['#050a1c', '#1d4a94', '#7fa8d8', '#f4f9ff'], glow: .55,
     params: [['Lightning', 0, 2, 1], ['Clouds', .3, 2, 1], ['Flash light', 0, 2, 1]],
-    frag: `vec3 scene(vec2 u){
-      float n=cells(1.5);vec2 p=u*vec2(.8,1.05)+3.,q=vec2(fbm(p,n,3),fbm(p+vec2(5.2,1.3),n,3));
-      float d=.5+fbm(p+q*.35,n,7)*1.15*uB,e=.5+fbm(p+q*.35+vec2(-.05,.12),n,6)*1.15*uB,fl=0.;vec3 bolt=vec3(0);
-      for(float i=0.;i<4.;i++){
-        vec3 r=h3(vec3(i,3,1)),s=h3(vec3(i,4,1));float ph=fract(uP*cyc(.8+.7*r.x)+r.y),en=ss(0.,.004,ph)*exp(-ph*18.)*(.65+.35*sin(ph*60.))+.6*exp(-sq((ph-.1)*42.));
-        float side=r.z>.5?1.:0.;vec2 v=side>.5?u.yx*vec2(1.,.62):u;float x0=(i+.5)/4.*2.6-1.3+(s.x-.5)*.4;if(side>.5)x0=(s.x-.5)*1.1;
-        float t=v.y*1.6+i*17.,o=(vn2(vec2(t*1.3,i))-.5)*.75+(vn2(vec2(t*4.,i+9.))-.5)*.26+(vn2(vec2(t*13.,i+5.))-.5)*.085+(vn2(vec2(t*40.,i+2.))-.5)*.025;
-        float k=abs(v.x-x0-o),br=abs(v.x-x0-o-(v.y-s.y+.5)*(.6-1.2*s.z)-(vn2(vec2(t*7.,i+60.))-.5)*.14)+step(s.y-.5,v.y)*9.;
-        float w=max(.0022,PX*.7);bolt+=uA*en*(c3*(exp(-k*k/(w*w))*2.6+.0035/(k+.012))+c3*(exp(-br*br/(w*w))*1.1+.001/(br+.012)))*(.55+.45*ss(.35,.65,d));
-        fl+=en*exp(-sq((v.x-x0)*1.1));}
-      float li=clamp(.55+(d-e)*1.7,0.,1.);
-      vec3 c=mix(c0,mix(c1,c2,li*li),ss(.28,.85,d))*(.55+.5*li);
-      return c+mix(c1,c2,d)*fl*uC*.75*(.3+li)+bolt;}` },
-
+    frag: `float zz(float t,float s){float i=floor(t);return mix(h3(vec3(i,s,7)).x,h3(vec3(i+1.,s,7)).x,t-i)-.5;}
+      float way(float y,float s){return .42*zz(y*1.3,s)+.26*zz(y*3.1,s+1.)+.13*zz(y*7.7,s+2.)+.06*zz(y*18.,s+3.)+.026*zz(y*43.,s+4.);}
+      // Distance to a bolt running downwards, corrected for its slope so the line keeps its width.
+      vec2 bd(vec2 p,float x0,float tilt,float s){float e=.006,a=way(p.y,s)-tilt*p.y,b=way(p.y+e,s)-tilt*(p.y+e),k=(b-a)/e;float d=abs(p.x-x0-a);return vec2(d/sqrt(1.+k*k),d*.8);}
+      vec3 scene(vec2 u){
+        float n=cells(1.5);vec2 p=u*vec2(.8,1.05)+3.,q=vec2(fbm(p,n,3),fbm(p+vec2(5.2,1.3),n,3));
+        float d=.5+fbm(p+q*.35,n,7)*1.15*uB,e=.5+fbm(p+q*.35+vec2(-.05,.12),n,6)*1.15*uB,fl=0.,B=0.;
+        for(float i=0.;i<4.;i++){
+          vec3 r=h3(vec3(i,3,1)),s=h3(vec3(i,4,1));float ph=fract(uP*cyc(.8+.7*r.x)+r.y),en=ss(0.,.004,ph)*exp(-ph*18.)*(.7+.3*sin(ph*60.))+.6*exp(-sq((ph-.1)*42.));
+          if(en<.002)continue;
+          float x0=((i+.5)/4.-.5)*EX*1.5+(s.x-.5)*.3,sd=i*20.+uSeed,w=max(.0034,PX*.8),v;vec2 k=bd(u,x0,0.,sd);v=1.6*exp(-k.x*k.x/(w*w))+.0045/(k.y+.012)*exp(-k.y*5.);
+          for(float j=0.;j<3.;j++){vec3 a=h3(vec3(i,j,12)),c=h3(vec3(i,j,13));float ys=.85-j*.55-.35*a.x,dy=ys-u.y,L=.45+.5*a.y;if(dy<0.||dy>L)continue;
+            float tl=(j==1.?-1.:1.)*(s.y>.5?1.:-1.)*(.45+.6*a.z),t=sd+30.+j*7.,xb=x0+way(ys,sd)-way(ys,t)+tl*ys,f=1.-dy/L,W=max(w*.62*f,PX*.7);vec2 kb=bd(u,xb,tl,t);
+            v+=f*(.75*exp(-kb.x*kb.x/(W*W))+.0014/(kb.y+.01)*exp(-kb.y*8.));}
+          B+=en*v;fl+=en*exp(-sq((u.x-x0)*.95));}
+        float li=clamp(.55+(d-e)*1.7,0.,1.);
+        vec3 c=mix(c0,mix(c1,c2,li*li),ss(.28,.85,d))*(.45+.5*li);
+        return c+mix(c1,c2,d)*fl*uC*.7*(.25+li)+uA*(c3*B+c2*B*.25);}` },
   { id: 'warp', name: 'Waving Words', tag: 'Words', colors: ['#000000', '#1a1a1c', '#ffffff', '#ffffff'], glow: .12, text: 'JESUS', font: 'Impact',
     tex: s => [paintWordTile(s)],
     params: [['Row height', .15, .9, .34], ['Bend', 0, 2, 1], ['Shading', 0, 1, .35]],
@@ -275,18 +279,17 @@ SCENES.push(
         float v=gap*(1.-.78*a)*(1.-.6*b)*(1.-.6*c);
         return pal(.04+v*(.82+.2*gn(vec3(u*.5+5.,uP*n),n)))*(.4+.75*v);}` },
 
-  { id: 'halo', name: 'Circle of Words', tag: 'Words', colors: ['#060108', '#3a1240', '#a8629a', '#fff2f4'], glow: .65, text: 'Glory to God in the highest and on earth peace ·', font: 'Snell Roundhand',
+  { id: 'halo', v: 2, name: 'Circle of Words', tag: 'Words', colors: ['#060108', '#3a1240', '#a8629a', '#fff2f4'], glow: .5, text: 'Glory to God in the highest and on earth peace ·', font: 'Snell Roundhand',
     tex: s => [paintWordTile(s)],
     params: [['Circle size', .3, .9, .62], ['Letter size', .06, .4, .17], ['Light beams', 0, 2, 1]],
     frag: `vec3 scene(vec2 u){
-      float r=length(u)+1e-4,a=atan(u.x,u.y),n=cells(1.6);vec2 d=u/r,ts=vec2(textureSize(uT,0));
-      float b=.5+1.1*gn(vec3(d*2.4,uP*n),n)+.6*gn(vec3(d*7.,uP*n),n);b=max(b,0.);
-      vec3 col=c0+(c1*b*b*.9*exp(-r*.55)+c2*b*b*.3*exp(-r*1.5))*uC+c3*(.012/(r*r+.012)+.3*exp(-r*7.))*(.92+.08*wav(3.,0.));
-      col+=c2*.1*exp(-sq((r-uA*.62)*22.));
+      float r=length(u)+1e-4,a=atan(u.x,u.y),n=cells(1.4);vec2 d=u/r,ts=vec2(textureSize(uT,0));
+      float b=.42+.8*gn(vec3(d*2.1,uP*n),n)+.5*gn(vec3(d*5.5+3.,uP*n),n)+.22*gn(vec3(d*15.+7.,uP*n),n);b=ss(.1,1.25,b);
+      vec3 col=c0+c1*.5*exp(-r*1.1)+uC*ss(.03,.42,r)*mix(c1,c2,b)*b*(1.5*exp(-r*1.15)+.12);
+      col+=(c3*1.7*exp(-r*r*130.)+mix(c2,c3,.55)*.55*exp(-r*7.)+c2*.2*exp(-r*2.6))*(.95+.05*wav(2.,0.));
       float h=uB,y=(r-uA)/h+.5,rep=max(1.,floor(TAU*uA/(h*ts.x/ts.y)+.5)),x=a/TAU*rep;
-      float t=y<0.||y>1.?0.:textureLod(uT,vec2(x+uP*cyc(.3)*(rep>1.?1.:1.),y),log2(max(1.,ts.y*PX/h))).r;
-      return col+c3*t*(.75+.5*b);}` },
-
+      float t=y<0.||y>1.?0.:textureLod(uT,vec2(x+uP*cyc(.3),y),log2(max(1.,ts.y*PX/h))).r;
+      return col+c3*t*(.8+.4*b);}` },
   { id: 'border', name: 'Soft Border', tag: 'Color', colors: ['#030303', '#1e3f7a', '#6fa8e8', '#ffffff'], glow: .1, vignette: 0,
     params: [['Border size', .1, 1.4, .62], ['Movement', 0, 2, 1], ['Brightness', .2, 1.5, .85]],
     frag: `vec3 scene(vec2 u){
